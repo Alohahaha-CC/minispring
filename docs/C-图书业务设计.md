@@ -1,0 +1,183 @@
+# C：图书借阅业务设计与实现说明
+
+本文件对应分工表中 C 的"代码责任：借阅/归还、学生教师策略、图书状态、模板方法、记录与事件发布；
+测试责任：T15，配合 T16、T18；报告与图：图书规则、计算模型、业务模式说明"。
+可直接作为最终报告第三部分（业务设计）的素材，图与 DOCX 排版由整合人统一处理。
+
+实现全部位于 `demo-library`，测试位于 `minispring-tests` 的 `business` 与 `fixtures` 包。
+业务层只依赖 `demo-library` 内部接口与 JDK，不依赖 `minispring-core` 之外的任何模块，因此可以在容器完成前独立测试。
+
+## 一、领域模型
+
+| 类型 | 职责 | 关键方法 |
+|---|---|---|
+| `domain.Reader` | 读者（不可变）：编号、姓名、类型 | `id()`、`type()` |
+| `domain.ReaderType` | 学生 / 教师 | `label()` |
+| `domain.Book` | 图书：编号、书名、作者与**当前状态对象** | `borrow()`、`returnBack()`、`reportLost()`、`status()` |
+| `domain.BookStatus` | 可借 / 已借出 / 已遗失 | `label()` |
+| `domain.LoanRecord` | 借阅记录（不可变）：借出日、应还日、归还日、状态 | `borrowed(...)`、`returned(date)`、`lost()`、`overdue(today)`、`overdueDays(today)` |
+| `domain.LoanStatus` | 借出中 / 已归还 / 已遗失 | `label()` |
+| `domain.DateProvider` | 业务日期来源，便于固定日期测试 | `today()` |
+| `store.*Repository` | 读者、图书、借阅记录的仓储接口与内存实现 | `save`、`findById`、`findActiveByBook`、`findByReader` |
+
+异常统一继承 `domain.LibraryException`：`ReaderNotFoundException`、`BookNotFoundException`、
+`BookStateException`（消息固定含"图书[x]当前状态为…，不能…"）、`LoanNotFoundException`。
+参数为空抛 `IllegalArgumentException`，业务冲突抛 `LibraryException` 家族，两类错误边界清晰。
+
+## 二、图书业务规则
+
+| 编号 | 规则 | 违反时行为 |
+|---|---|---|
+| R1 | 只有"可借"图书能借出 | `BookStateException`，状态不变 |
+| R2 | 借期由读者策略决定：学生 14 天、教师 30 天 | 无策略时 `LibraryException`，状态不变 |
+| R3 | 借阅成功：图书转"已借出"、生成"借出中"记录、发布 1 次借阅事件 | — |
+| R4 | 借阅失败：不改状态、不写记录、不发事件 | 由模板方法顺序保证 |
+| R5 | 只有"已借出"图书能归还 | `BookStateException`，状态不变 |
+| R6 | 只有借阅人本人能归还（或挂失） | `LibraryException`，状态与记录不变 |
+| R7 | 归还成功：图书转"可借"、同一记录置"已归还"并写归还日、发布 1 次归还事件 | — |
+| R8 | 只有借出中的图书能挂失；挂失后图书与记录进入"已遗失"终态 | `BookStateException` |
+| R9 | 未登记读者/图书：`ReaderNotFoundException` / `BookNotFoundException` | 不产生任何副作用 |
+
+## 三、计算模型
+
+```text
+应还日期  dueDate      = borrowDate + policy.loanDays(readerType)
+学生: dueDate = 借出日 + 14 天；教师: dueDate = 借出日 + 30 天
+
+是否逾期  overdue(t)   = (status == BORROWED) ∧ (t > dueDate)      // 应还日当天不算逾期
+逾期天数  overdueDays  = max(0, t - dueDate)   （按自然日计，ChronoUnit.DAYS）
+```
+
+例子（测试 `L07` 使用的固定日期）：学生 2026-03-02 借出 → 应还 2026-03-16；
+2026-03-16 当天 `overdue=false`、逾期 0 天；2026-03-22 逾期 6 天。
+
+不变量：**同一本书在任意时刻最多只有一条"借出中"记录**（由 R1 状态校验保证，仓储层未加唯一约束）。
+
+图书状态迁移：
+
+```text
+AVAILABLE --borrow--> BORROWED --returnBack--> AVAILABLE
+BORROWED  --reportLost--> LOST(终态)
+AVAILABLE --returnBack / reportLost--> 拒绝
+BORROWED  --borrow--> 拒绝
+LOST      --任意操作--> 拒绝
+```
+
+借阅一次的执行序列（可直接画成业务时序图）：
+
+```text
+LibraryService.borrow(readerId, bookId)
+  └ BorrowWorkflow.execute                       ← 模板方法，步骤顺序固定
+      1 加载读者（不存在 → ReaderNotFoundException）
+      2 加载图书（不存在 → BookNotFoundException）
+      3 取业务日期 today
+      4 validateRules：图书必须 AVAILABLE + 能取到策略
+      5 applyChange ：book.borrow() → 生成 LoanRecord → records.save
+      6 publishEvent：EventPublisher.publish(BookBorrowedEvent) → 通知/审计监听器
+```
+
+## 四、模式应用说明
+
+### 1. 策略（C：`policy`）
+
+- 问题：借期随读者类型变化，若在借阅流程里写 `if (type == 学生) 14 else 30`，新增类型必须改流程。
+- 类：`BorrowPolicy`（接口）、`StudentPolicy`（14 天）、`TeacherPolicy`（30 天）、`PolicyRouter`（按 `ReaderType` 路由）。
+- 关键方法：`loanDays()`、`PolicyRouter.policyFor(Reader)`。
+- 执行例子：教师借 `B001` → 路由取到 `TeacherPolicy` → 应还日 = 借出日 + 30。
+- 收益：新增类型只加一个实现并在路由注册；代价：多一层间接，策略集合需要显式装配。
+- 替代方案：枚举内置天数（简单但扩展要改枚举与流程）、`Map<ReaderType, Integer>`（丢失策略行为扩展点）。
+- 测试证据：`BorrowPolicyTest`（14/30、按类型路由、缺策略报错、重复/空注册报错）。
+
+### 2. 状态（C：`state`）
+
+- 问题：图书能否借/还/挂失取决于当前状态，散落的 `if` 会重复且容易漏判。
+- 类：`BookState`（接口）+ `AvailableState`、`BorrowedState`、`LostState`（无字段单例）。
+- 关键方法：`borrow(Book)`、`returnBack(Book)`、`reportLost(Book)`；允许时返回下一状态，禁止时抛异常。
+- 执行例子：已借出图书点"借阅" → `BorrowedState.borrow` 抛 `BookStateException`，`Book.state` 未被改写。
+- 收益：规则集中在各状态类，新增状态不改 `Book`；代价：类数量增加，状态对象需保持无状态。
+- 替代方案：枚举 + `switch`（状态少时更短，但分支会随操作数相乘增长）。
+- 测试证据：`BookStateTest`（8 条，含"借两次""可借归还""遗失终态"）。
+
+### 3. 模板方法（C：`workflow`）
+
+- 问题：借阅、归还、挂失的骨架相同（加载 → 校验 → 改状态记账 → 发事件），各写一遍会漂移。
+- 类：`AbstractCirculationWorkflow<R>` + `BorrowWorkflow`、`ReturnWorkflow`、`LostReportWorkflow`。
+- 关键方法：`final execute(readerId, bookId)`；子类只覆盖 `validateRules`、`applyChange`、`publishEvent`。
+- 执行例子：归还流程未改一行骨架代码，就直接获得"先校验后变更""失败不落库"的保证。
+- 收益：顺序与失败语义只有一处实现；代价：子类受固定步骤约束，特殊需求要新增钩子。
+- 替代方案：三个独立服务（重复代码）、责任链（对固定顺序的业务过重）。
+- 测试证据：`LibraryBorrowReturnTest` 的"失败无副作用"用例、`LibraryEventPublishTest` 的"提交后送达"用例。
+
+### 4. 观察者（C 发布端 / D 监听器实现）
+
+- 问题：借阅成功后要发通知、写审计，业务不应知道有几个监听器、也不应依赖通知模块。
+- 类：`LibraryEvent`（sealed）+ `BookBorrowedEvent`、`BookReturnedEvent`、`BookLostEvent`；`LibraryEventListener`；`EventPublisher` 与 `LibraryEventBus`。
+- 关键方法：`subscribe` / `unsubscribe` / `publish`、`onEvent(LibraryEvent)`。
+- 执行例子：业务提交后发布 1 次事件 → D 的通知监听器发短信、审计监听器写日志，各 1 次。
+- 收益：业务与通知解耦，可动态增减监听器；代价：事件同步发布，监听器耗时会计入业务调用。
+- 设计决策：**单个监听器抛异常时只记录日志并继续其余监听器，不向上传播**。事件在业务提交后发布，此时无法回滚；
+  若把监听器异常抛给调用方，会出现"业务已成功却被报告为失败"。代价是通知失败需监听器自行记录。
+- 测试证据：`LibraryEventPublishTest`（每个监听器各 1 次、失败不发、异常隔离、退订、提交后送达）。
+
+## 五、给 D 的接口契约与装配约定
+
+C 已交付 D 可直接使用的以下类型：
+
+| 建议 Bean 名称 | 类型 | 构造依赖 |
+|---|---|---|
+| `readerRepository` | `store.ReaderRepository` → `InMemoryReaderRepository` | 无参 |
+| `bookRepository` | `store.BookRepository` → `InMemoryBookRepository` | 无参 |
+| `loanRecordRepository` | `store.LoanRecordRepository` → `InMemoryLoanRecordRepository` | 无参 |
+| `libraryEventBus` | `event.EventPublisher` → `LibraryEventBus` | 无参 |
+| `dateProvider` | `domain.DateProvider` → `SystemDateProvider` | 无参 |
+| `libraryService` | `service.LibraryService` | 上述 5 个 Bean，按类型注入 |
+
+约定：
+
+- `LibraryService` 只有**一个 public 构造器**，参数全部是可直接注册的 Bean；策略与三条流程在服务内部装配，
+  容器不需要处理集合参数。
+- 监听器由装配阶段注册：`eventBus.subscribe(new NoticeListener(...))`、`eventBus.subscribe(new AuditListener(...))`，
+  两个监听器各自实现 `LibraryEventListener`，按 `event.type()` 分流即可。
+- 事件携带 `reader`、`book`、`loan` 快照与 `occurredAt`，监听器不必回查仓储；如需查最新状态再用 `LibraryService.findActiveLoan`。
+- 数据初始化建议放在 `app` 装配类：`readerRepository.save(new Reader(...))`、`bookRepository.save(new Book(...))`。
+
+## 六、测试与真实结果
+
+环境：Windows 11、JDK 25（`javac --release 21`）、Maven 3.9.16、JUnit 5.11.4，本地仓库离线解析。
+
+命令与结果：
+
+```text
+mvn -B clean verify
+Tests run: 30, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS（minispring-core / demo-venue / demo-library / minispring-tests 全部 SUCCESS）
+```
+
+| 测试类 | 条数 | 覆盖内容 | 对应验收情境 |
+|---|---|---|---|
+| `BorrowPolicyTest` | 6 | 学生 14 / 教师 30、按类型路由、缺策略与重复注册报错 | L01 |
+| `BookStateTest` | 8 | 三状态迁移与拒绝路径、终态 | L02 |
+| `LibraryBorrowReturnTest` | 11 | 借阅成功/失败、未知读者与图书、本人归还、代还拒绝、无借出归还、挂失、逾期计算、借还两轮、可借列表 | L03—L08 |
+| `LibraryEventPublishTest` | 5 | 每监听器各 1 次、失败不发、异常隔离、退订、提交后送达 | L09 |
+
+失败项：无。按分工，T16（通知/审计）与 T18（容器联调）由 D 主负责，C 提供事件契约与 `LibraryService` 装配入口并配合联调。
+
+## 七、已知限制
+
+- 仓储为内存实现，无持久化、无并发控制，按单线程演示场景设计。
+- 事件同步发布，监听器处理时间计入业务调用耗时；监听器失败只记录日志。
+- 未实现续借、预约、罚款计算与"每人最大借阅数"等扩展规则。
+- "一本书同时最多一条借出中记录"由状态校验保证，仓储层未加唯一约束。
+- 业务测试手动装配，端到端演示需等 D 完成容器装配（T18）。
+
+## 八、骨架问题与修复记录
+
+共享 `pom.xml` 与 `minispring-tests/pom.xml` 中 JUnit 依赖原写作 `org.junit:junit-jupiter:5.11.4`，
+该坐标不存在（JUnit 5 聚合构件属于 `org.junit.jupiter`），导致测试依赖无法解析、`mvn test` 在编译前失败。
+本分支已改为 `org.junit.jupiter:junit-jupiter`，`minispring-core` 与 `demo-venue` 未受影响。
+
+## 九、AI 使用与人工核对
+
+- AI 参与：按分工与验收提纲生成业务骨架、测试用例初稿、本说明初稿。
+- 人工核对：逐类核对规则与 `docs/设计与验收.md` 的"关键约定"是否一致；核对四条模式位置与分工表一致；
+  实际运行 `mvn clean verify` 并核对 30 条结果；对本人的类逐条准备"正常路径、异常路径、对应测试"的答辩说明。
