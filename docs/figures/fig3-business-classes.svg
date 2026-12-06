@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1000" viewBox="0 0 1500 1000" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="ard" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3f5c87"/>
+    </marker>
+  </defs>
+  <rect width="1500" height="1000" fill="#ffffff"/>
+  <text x="50" y="52" font-size="27" font-weight="bold" fill="#1b2a41">图 3　图书业务类关系图（按包分组，实线箭头 = 编译期依赖）</text>
+
+  <g>
+    <rect x="50" y="120" width="270" height="130" rx="8" fill="#f7f9fc" stroke="#8fa6c4" stroke-width="1.6"/>
+    <rect x="50" y="120" width="270" height="34" rx="8" fill="#4a6ea9"/>
+    <text x="66" y="143" font-size="16" font-weight="bold" fill="#ffffff">service　业务外观</text>
+    <text x="66" y="180" font-size="15" fill="#26374d">LibraryService</text>
+    <text x="66" y="204" font-size="14" fill="#5a6b84">borrow / returnBook /</text>
+    <text x="66" y="226" font-size="14" fill="#5a6b84">reportLost / 查询</text>
+  </g>
+
+  <g>
+    <rect x="410" y="120" width="320" height="250" rx="8" fill="#f7f9fc" stroke="#8fa6c4" stroke-width="1.6"/>
+    <rect x="410" y="120" width="320" height="34" rx="8" fill="#4a6ea9"/>
+    <text x="426" y="143" font-size="16" font-weight="bold" fill="#ffffff">workflow　模板方法</text>
+    <text x="426" y="180" font-size="15" fill="#26374d">AbstractCirculationWorkflow&lt;R&gt;</text>
+    <text x="426" y="204" font-size="13" fill="#5a6b84">final execute：校验 → 改状态记账 → 发事件</text>
+    <text x="426" y="234" font-size="15" fill="#26374d">BorrowWorkflow</text>
+    <text x="426" y="260" font-size="15" fill="#26374d">ReturnWorkflow</text>
+    <text x="426" y="286" font-size="15" fill="#26374d">LostReportWorkflow</text>
+    <text x="426" y="316" font-size="13" fill="#5a6b84">子类只覆盖 validateRules /</text>
+    <text x="426" y="336" font-size="13" fill="#5a6b84">applyChange / publishEvent</text>
+  </g>
+
+  <g>
+    <rect x="850" y="120" width="280" height="360" rx="8" fill="#f7f9fc" stroke="#8fa6c4" stroke-width="1.6"/>
+    <rect x="850" y="120" width="280" height="34" rx="8" fill="#4a6ea9"/>
+    <text x="866" y="143" font-size="16" font-weight="bold" fill="#ffffff">domain　领域模型与异常</text>
+    <text x="866" y="180" font-size="15" fill="#26374d">Reader、ReaderType</text>
+    <text x="866" y="206" font-size="15" fill="#26374d">Book、BookStatus</text>
+    <text x="866" y="232" font-size="15" fill="#26374d">LoanRecord、LoanStatus</text>
+    <text x="866" y="258" font-size="15" fill="#26374d">LibraryException 家族</text>
+    <text x="866" y="284" font-size="15" fill="#26374d">DateProvider</text>
+    <text x="866" y="316" font-size="13" fill="#5a6b84">Book 持有一个 BookState 引用，</text>
+    <text x="866" y="338" font-size="13" fill="#5a6b84">状态写入只发生在 Book 内部</text>
+    <text x="866" y="366" font-size="13" fill="#5a6b84">（跨包引用见下方"已知耦合"）</text>
+    <text x="866" y="400" font-size="12" fill="#5a6b84">业务异常：ReaderNotFound、</text>
+    <text x="866" y="420" font-size="12" fill="#5a6b84">BookNotFound、BookState、</text>
+    <text x="866" y="440" font-size="12" fill="#5a6b84">LoanNotFound</text>
+  </g>
+
+  <g>
+    <rect x="1210" y="120" width="250" height="200" rx="8" fill="#f7f9fc" stroke="#8fa6c4" stroke-width="1.6"/>
+    <rect x="1210" y="120" width="250" height="34" rx="8" fill="#4a6ea9"/>
+    <text x="1226" y="143" font-size="16" font-weight="bold" fill="#ffffff">state　状态</text>
+    <text x="1226" y="180" font-size="15" fill="#26374d">BookState</text>
+    <text x="1226" y="206" font-size="13" fill="#5a6b84">borrow / returnBack / reportLost</text>
+    <text x="1226" y="234" font-size="15" fill="#26374d">AvailableState</text>
+    <text x="1226" y="260" font-size="15" fill="#26374d">BorrowedState</text>
+    <text x="1226" y="286" font-size="15" fill="#26374d">LostState</text>
+  </g>
+
+  <g>
+    <rect x="50" y="380" width="270" height="220" rx="8" fill="#f7f9fc" stroke="#8fa6c4" stroke-width="1.6"/>
+    <rect x="50" y="380" width="270" height="34" rx="8" fill="#4a6ea9"/>
+    <text x="66" y="403" font-size="16" font-weight="bold" fill="#ffffff">store　仓储</text>
+    <text x="66" y="440" font-size="15" fill="#26374d">ReaderRepository</text>
+    <text x="66" y="466" font-size="15" fill="#26374d">BookRepository</text>
+    <text x="66" y="492" font-size="15" fill="#26374d">LoanRecordRepository</text>
+    <text x="66" y="524" font-size="13" fill="#5a6b84">InMemory 三个实现</text>
+    <text x="66" y="546" font-size="13" fill="#5a6b84">存取 domain 实体</text>
+    <text x="66" y="568" font-size="13" fill="#5a6b84">（可整体替换为数据库实现）</text>
+  </g>
+
+  <g>
+    <rect x="410" y="460" width="320" height="190" rx="8" fill="#f7f9fc" stroke="#8fa6c4" stroke-width="1.6"/>
+    <rect x="410" y="460" width="320" height="34" rx="8" fill="#4a6ea9"/>
+    <text x="426" y="483" font-size="16" font-weight="bold" fill="#ffffff">policy　策略</text>
+    <text x="426" y="520" font-size="15" fill="#26374d">BorrowPolicy</text>
+    <text x="426" y="546" font-size="15" fill="#26374d">StudentPolicy　借期 14 天</text>
+    <text x="426" y="572" font-size="15" fill="#26374d">TeacherPolicy　借期 30 天</text>
+    <text x="426" y="598" font-size="15" fill="#26374d">PolicyRouter</text>
+    <text x="426" y="624" font-size="13" fill="#5a6b84">按 ReaderType 选策略，缺策略报错</text>
+  </g>
+
+  <g>
+    <rect x="850" y="520" width="280" height="230" rx="8" fill="#f7f9fc" stroke="#8fa6c4" stroke-width="1.6"/>
+    <rect x="850" y="520" width="280" height="34" rx="8" fill="#4a6ea9"/>
+    <text x="866" y="543" font-size="16" font-weight="bold" fill="#ffffff">event　观察者（发布端）</text>
+    <text x="866" y="580" font-size="15" fill="#26374d">LibraryEvent</text>
+    <text x="866" y="606" font-size="13" fill="#5a6b84">BookBorrowed / Returned / Lost</text>
+    <text x="866" y="634" font-size="15" fill="#26374d">LibraryEventListener</text>
+    <text x="866" y="660" font-size="13" fill="#5a6b84">由 D 实现通知、审计</text>
+    <text x="866" y="688" font-size="15" fill="#26374d">EventPublisher</text>
+    <text x="866" y="714" font-size="15" fill="#26374d">LibraryEventBus</text>
+  </g>
+
+  <g stroke="#3f5c87" stroke-width="2" fill="none">
+    <line x1="320" y1="170" x2="406" y2="170" marker-end="url(#ard)"/>
+    <line x1="185" y1="250" x2="185" y2="376" marker-end="url(#ard)"/>
+    <line x1="730" y1="170" x2="846" y2="170" marker-end="url(#ard)"/>
+    <line x1="1130" y1="200" x2="1206" y2="200" marker-end="url(#ard)"/>
+    <line x1="560" y1="370" x2="560" y2="456" marker-end="url(#ard)"/>
+    <path d="M730,300 L770,300 L770,545 L846,545" marker-end="url(#ard)"/>
+    <path d="M730,590 L800,590 L800,400 L846,400" marker-end="url(#ard)"/>
+  </g>
+
+  <g font-size="14" fill="#3f5c87">
+    <text x="363" y="158" text-anchor="middle" stroke="#ffffff" stroke-width="5" paint-order="stroke">调用</text>
+    <text x="196" y="318" stroke="#ffffff" stroke-width="5" paint-order="stroke">读写</text>
+    <text x="788" y="158" text-anchor="middle" stroke="#ffffff" stroke-width="5" paint-order="stroke">操作</text>
+    <text x="1168" y="190" text-anchor="middle" stroke="#ffffff" stroke-width="5" paint-order="stroke">持有状态</text>
+    <text x="572" y="420" stroke="#ffffff" stroke-width="5" paint-order="stroke">取借期</text>
+    <text x="744" y="290" text-anchor="end" stroke="#ffffff" stroke-width="5" paint-order="stroke">发布</text>
+    <text x="792" y="582" text-anchor="end" stroke="#ffffff" stroke-width="5" paint-order="stroke">路由</text>
+  </g>
+
+  <rect x="50" y="790" width="1410" height="170" rx="10" fill="#f5f8f2" stroke="#b8c9a8" stroke-width="1.5"/>
+  <text x="72" y="822" font-size="17" font-weight="bold" fill="#33502a">阅读说明</text>
+  <text x="72" y="854" font-size="15" fill="#3d4a36">依赖方向：service → workflow → {domain、policy、store、event}；policy、event、store 都依赖 domain，domain 不依赖 service / workflow。</text>
+  <text x="72" y="884" font-size="15" fill="#3d4a36">已知耦合：domain 与 state 互相引用 —— Book 持有 BookState 字段，状态对象接收 Book 作为参数并返回下一状态。</text>
+  <text x="72" y="912" font-size="15" fill="#3d4a36">　　　　　这是状态模式的固有结构，换来的是"能否借还"的判断集中在三个状态类，Book 不需要任何 if/else。</text>
+  <text x="72" y="940" font-size="15" fill="#3d4a36">测试装配：minispring-tests 的 LibraryFixture 手动 new 仓储、事件总线与 LibraryService，因此不依赖 A 的容器即可运行。</text>
+</svg>
