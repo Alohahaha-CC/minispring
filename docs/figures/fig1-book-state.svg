@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="660" viewBox="0 0 1300 660" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3f5c87"/>
+    </marker>
+  </defs>
+  <rect width="1300" height="660" fill="#ffffff"/>
+  <text x="50" y="56" font-size="27" font-weight="bold" fill="#1b2a41">图 1　图书状态迁移图（状态模式：BookState 与三个状态对象）</text>
+
+  <circle cx="24" cy="298" r="9" fill="#3f5c87"/>
+  <text x="22" y="234" font-size="16" fill="#4b5b73">new Book()</text>
+  <line x1="34" y1="298" x2="58" y2="298" stroke="#3f5c87" stroke-width="2" marker-end="url(#ar)"/>
+
+  <rect x="60" y="250" width="240" height="96" rx="12" fill="#eef3fb" stroke="#4a6ea9" stroke-width="2"/>
+  <text x="180" y="290" text-anchor="middle" font-size="21" font-weight="bold" fill="#1b2a41">可借 AVAILABLE</text>
+  <text x="180" y="322" text-anchor="middle" font-size="15" fill="#5a6b84">仅允许借阅</text>
+
+  <rect x="490" y="250" width="240" height="96" rx="12" fill="#eef3fb" stroke="#4a6ea9" stroke-width="2"/>
+  <text x="610" y="290" text-anchor="middle" font-size="21" font-weight="bold" fill="#1b2a41">已借出 BORROWED</text>
+  <text x="610" y="322" text-anchor="middle" font-size="15" fill="#5a6b84">允许归还、挂失</text>
+
+  <rect x="920" y="250" width="250" height="96" rx="12" fill="#f6f1ef" stroke="#9a6b5e" stroke-width="2"/>
+  <text x="1045" y="290" text-anchor="middle" font-size="21" font-weight="bold" fill="#1b2a41">已遗失 LOST</text>
+  <text x="1045" y="322" text-anchor="middle" font-size="15" fill="#6b5a54">终态：拒绝所有操作</text>
+
+  <line x1="300" y1="284" x2="486" y2="284" stroke="#3f5c87" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="393" y="272" text-anchor="middle" font-size="17" fill="#1b2a41" stroke="#ffffff" stroke-width="5" paint-order="stroke">① 借阅 borrow()</text>
+
+  <path d="M490,326 C450,412 350,412 304,326" fill="none" stroke="#3f5c87" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="397" y="440" text-anchor="middle" font-size="17" fill="#1b2a41" stroke="#ffffff" stroke-width="5" paint-order="stroke">② 归还 returnBack()</text>
+
+  <line x1="730" y1="284" x2="916" y2="284" stroke="#3f5c87" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="823" y="272" text-anchor="middle" font-size="17" fill="#1b2a41" stroke="#ffffff" stroke-width="5" paint-order="stroke">③ 挂失 reportLost()</text>
+
+  <rect x="50" y="486" width="1200" height="120" rx="10" fill="#fdf6f6" stroke="#d9b3b3" stroke-width="1.5"/>
+  <text x="72" y="518" font-size="17" font-weight="bold" fill="#b03a3a">被拒绝的迁移（一律抛 BookStateException，且图书状态保持不变）</text>
+  <text x="72" y="550" font-size="16" fill="#5c4141">可借 → 归还 / 挂失　　已借出 → 借阅　　已遗失 → 借阅 / 归还 / 挂失</text>
+  <text x="72" y="580" font-size="15" fill="#7a6a6a">校验发生在状态对象内部，Book 只在状态对象返回"下一状态"后才改写字段，因此失败路径没有半成品状态。</text>
+
+  <text x="50" y="636" font-size="15" fill="#5a6b84">说明：三个状态对象均无实例字段（单例常量 AvailableState / BorrowedState / LostState），Book 是唯一的状态写入点。</text>
+</svg>
