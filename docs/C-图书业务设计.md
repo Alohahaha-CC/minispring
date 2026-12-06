@@ -141,6 +141,94 @@ C 已交付 D 可直接使用的以下类型：
 - 事件携带 `reader`、`book`、`loan` 快照与 `occurredAt`，监听器不必回查仓储；如需查最新状态再用 `LibraryService.findActiveLoan`。
 - 数据初始化建议放在 `app` 装配类：`readerRepository.save(new Reader(...))`、`bookRepository.save(new Book(...))`。
 
+### 5.1 监听器写作示例（供 D 实现 T16 参考）
+
+以下代码只是**文档示例**，没有编译进仓库，包名、类名、通知接口按 D 的 `listener` / `notification` 包自行落地。
+
+先看待发布的事件能拿到什么：
+
+| 事件类 | `type()` | `loan().status()` | 典型用途 |
+|---|---|---|---|
+| `BookBorrowedEvent` | `BORROWED` | 借出中 | 借阅成功通知、审计"借出" |
+| `BookReturnedEvent` | `RETURNED` | 已归还（`returnDate` 非空） | 归还确认通知、审计"归还" |
+| `BookLostEvent` | `LOST` | 已遗失 | 挂失通知、审计"遗失" |
+
+通知监听器（短信适配器由 D 在 `notification` 包提供，这里用 `NoticeSender` 代表其接口）：
+
+```java
+public final class NoticeListener implements LibraryEventListener {
+
+    private final NoticeSender sender;   // D：SmsNoticeAdapter 组合 LegacySmsClient 后实现
+
+    public NoticeListener(NoticeSender sender) {
+        this.sender = sender;
+    }
+
+    @Override
+    public void onEvent(LibraryEvent event) {
+        String who = event.reader().name();
+        String book = "《" + event.book().title() + "》";
+        switch (event.type()) {
+            case BORROWED -> sender.send(who + " 借阅" + book + "，应还日期 " + event.loan().dueDate());
+            case RETURNED -> sender.send(who + " 已归还" + book);
+            case LOST -> sender.send(who + " 挂失" + book);
+        }
+    }
+}
+```
+
+审计监听器（只记录，不抛异常）：
+
+```java
+public final class AuditListener implements LibraryEventListener {
+
+    private final List<String> lines = new CopyOnWriteArrayList<>();
+
+    @Override
+    public void onEvent(LibraryEvent event) {
+        LoanRecord loan = event.loan();
+        lines.add(String.format("%s | %s | 读者 %s(%s) | 图书 %s | 记录 %s | 应还 %s | 归还 %s",
+                event.occurredAt(), event.type().label(), event.reader().id(), event.reader().type().label(),
+                event.book().id(), loan.id(), loan.dueDate(),
+                loan.returnDate() == null ? "-" : loan.returnDate()));
+    }
+
+    public List<String> lines() {
+        return List.copyOf(lines);
+    }
+}
+```
+
+装配与订阅（容器顺序：先注册、start、取 Bean、再订阅，最后才执行业务）：
+
+```java
+ApplicationContext ctx = new MiniApplicationContext();          // A/B 提供的实现
+ctx.register("readerRepository", InMemoryReaderRepository.class, ScopeType.SINGLETON);
+ctx.register("bookRepository", InMemoryBookRepository.class, ScopeType.SINGLETON);
+ctx.register("loanRecordRepository", InMemoryLoanRecordRepository.class, ScopeType.SINGLETON);
+ctx.register("libraryEventBus", LibraryEventBus.class, ScopeType.SINGLETON);
+ctx.register("dateProvider", SystemDateProvider.class, ScopeType.SINGLETON);
+ctx.register("libraryService", LibraryService.class, ScopeType.SINGLETON);
+ctx.start();
+
+LibraryEventBus bus = ctx.getBean(LibraryEventBus.class);
+bus.subscribe(new NoticeListener(smsAdapter));
+bus.subscribe(new AuditListener());
+
+LibraryService library = ctx.getBean(LibraryService.class);
+library.borrow("S001", "B001");    // 通知、审计各被调用一次
+```
+
+四条注意事项：
+
+1. **监听器不要抛异常当控制流**。总线会隔离异常（只记一行日志并继续回调其他监听器），借阅照样算成功；需要记录失败就在监听器内部处理。
+2. **事件是快照**，不要拿 `event.book()` 去改状态；要查最新状态用 `LibraryService.findActiveLoan(bookId)` 或 `findBook`。
+3. **一次事件送达所有监听器**，"通知一次 + 审计一次"靠注册两个监听器实现，别在同一个监听器里重复发送。
+4. **订阅在装配阶段完成**，业务运行期不要动态增删监听器；容器中 `EventPublisher` 与 `LibraryEventBus` 是同一实例，才能保证订阅生效。
+
+T16 可直接照这三条断言写：成功操作后每个监听器各收到 1 次事件、失败操作后事件数为 0、监听器抛异常时业务仍成功且其他监听器仍收到；
+我的 `LibraryEventPublishTest` 已按这个口径写过一遍，可当作对照。
+
 ## 六、测试与真实结果
 
 环境：Windows 11、JDK 25（`javac --release 21`）、Maven 3.9.16、JUnit 5.11.4，本地仓库离线解析。
