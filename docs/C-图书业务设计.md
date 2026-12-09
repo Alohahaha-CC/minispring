@@ -243,6 +243,25 @@ library.borrow("S001", "B001");    // 通知、审计各被调用一次
 T16 可直接照这三条断言写：成功操作后每个监听器各收到 1 次事件、失败操作后事件数为 0、监听器抛异常时业务仍成功且其他监听器仍收到；
 我的 `LibraryEventPublishTest` 已按这个口径写过一遍，可当作对照。
 
+### 5.2 在容器中的装配验证（T18 的 C 侧）
+
+上面 5.1 是纸面契约，本节是把它跑通的证据：`LibraryContainerWiringTest`（`minispring-tests/.../tests/integration/`）用 A 的 `MiniApplicationContext` 真正创建并注入整套业务，4 条测试覆盖：
+
+| 测试 | 证明了什么 |
+|---|---|
+| `containerAssemblesLibraryService` | 五个依赖 Bean 加业务外观可被反射装配；重复取 Bean 是同一单例；借出后日期来自注入的 `DateProvider`、状态为已借出、记录落库 |
+| `listenerSubscribedThroughContainerReceivesEvents` | 监听器通过容器取出的 `EventPublisher` 订阅后，能收到借阅与归还事件，且事件携带的状态是提交后的快照 |
+| `failedOperationLeavesStateUnchanged` | 容器装配下，被拒绝的归还不改状态、不写记录、不发事件（模板方法的"全有或全无"在真实装配下依然成立） |
+| `duplicateImplementationIsRejected` | 同类型注册两个实现时容器报歧义并列出候选 Bean，不会静默挑一个 |
+
+装配时踩到的三条约束，D 接 T18 时同样适用：
+
+1. **每个 Bean 必须恰好一个 public 构造器**。`LibraryService` 天然满足；如果后续给业务类加第二个构造器，容器会直接拒绝，而不是挑一个用。
+2. **构造器参数按类型注入，同类型只能有一个实现**。`DateProvider`、`EventPublisher`、三个仓储各注册一个即可，**不需要 `@Qualifier`**；一旦注册重复（比如同时放了 `SystemDateProvider` 和固定日期实现），取 Bean 时会抛 `BeanCreationException` 并列出候选名。
+3. **接口不能注册 lambda**。容器按"具体类 + 无参构造器"实例化，`DateProvider` 虽然标了 `@FunctionalInterface`，也必须提供一个无参构造的实现类（测试里的 `FixedDateProvider`、生产里的 `SystemDateProvider`）。
+
+推荐装配顺序（与 5.1 一致）：先注册五个依赖，再注册 `LibraryService`，全部 `SINGLETON`，然后 `start()`，最后才 `getBean`。注意 `register` 只能在 `start()` 之前调用，运行期注册会被拒绝。
+
 ## 六、测试与真实结果
 
 环境：Windows 11、JDK 25（`javac --release 21`）、Maven 3.9.16、JUnit 5.11.4，本地仓库离线解析。
@@ -250,9 +269,15 @@ T16 可直接照这三条断言写：成功操作后每个监听器各收到 1 �
 命令与结果：
 
 ```text
+# 业务分支（td-branch，仅 C 的业务与测试）
 mvn -B clean verify
 Tests run: 30, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS（minispring-core / demo-venue / demo-library / minispring-tests 全部 SUCCESS）
+
+# 接入 A 的容器后（test/c18-container-wiring，含 A 的 9 条容器测试与 C 的 4 条集成测试）
+mvn -B clean verify
+Tests run: 43, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
 ```
 
 | 测试类 | 条数 | 覆盖内容 | 对应验收情境 |
@@ -261,8 +286,9 @@ BUILD SUCCESS（minispring-core / demo-venue / demo-library / minispring-tests �
 | `BookStateTest` | 8 | 三状态迁移与拒绝路径、终态 | L02 |
 | `LibraryBorrowReturnTest` | 11 | 借阅成功/失败、未知读者与图书、本人归还、代还拒绝、无借出归还、挂失、逾期计算、借还两轮、可借列表 | L03—L08 |
 | `LibraryEventPublishTest` | 5 | 每监听器各 1 次、失败不发、异常隔离、退订、提交后送达 | L09 |
+| `LibraryContainerWiringTest` | 4 | 容器装配业务、单例复用、经容器的监听器订阅、失败不改状态、重复实现报歧义 | T18（C 侧） |
 
-失败项：无。按分工，T16（通知/审计）与 T18（容器联调）由 D 主负责，C 提供事件契约与 `LibraryService` 装配入口并配合联调。
+失败项：无。按分工，T16（通知/审计）由 D 负责，C 已提供事件契约与可直接抄的监听器示例；T18 的 C 侧（业务在容器中可创建、可注入、可执行）由上面的 `LibraryContainerWiringTest` 证明，剩余部分是 D 把场地与图书一起装配并联调。
 
 ### 6.1 报告用图清单
 
