@@ -97,10 +97,11 @@ AuditListener ：任何事件 → 追加一行 "审计:类型:读者:图书:记�
 
 ![观察者与适配器](figures/figD2-observer-adapter.png)
 
-## 五、容器装配方案（T14 / T18 待执行）
+## 五、容器装配（T14 / T18 已执行）
 
-当前 `main` 上 `minispring-core` 只有注解与 API，A 的容器实现还在 `feature/container-a` 分支，B 的 AOP 尚未提交，
-所以"容器创建对象 + 代理增强"的两条集成测试暂时无法真实运行。装配代码按下面的方式写，等 A、B 合并后直接跑。
+A 的容器（`MiniApplicationContext`、`Scope`、`BeanDefinition`）已合并进本分支并通过测试，
+下面的装配现已由 `VenueContainerWiringTest`、`LibrarySmsContainerWiringTest` 真实执行。
+`@Monitored` 的增强仍要等 B 的 JDK 代理与拦截器链，因此拦截器轨迹那几条断言单独列为待执行。
 
 场地登记（V01、V02、T14）：
 
@@ -112,25 +113,26 @@ try (MiniApplicationContext ctx = new MiniApplicationContext()) {
     ctx.register("venueService", VenueService.class, ScopeType.SINGLETON);
     ctx.start();
 
-    VenueOperations ops = ctx.getBean(VenueOperations.class);   // 拿到的是代理
+    VenueOperations ops = ctx.getBean(VenueOperations.class);   // B 接入代理后此处才是代理
     String receipt = ops.reserve("A-801", "教学楼201", "小林");
-    // 断言：回执、记录数 1、emailNotice 收到 1 条、"campusNotice" 0 条
-    // 断言：ctx.getBean(VenueOperations.class) == ops（singleton 同一代理）
-    // 断言：拦截器轨迹 log-enter → timer-start → target → timer-end → log-exit
+    // 已断言：回执、记录数 1、emailNotice 收到 1 条、"campusNotice" 0 条
+    // 已断言：ctx.getBean(VenueOperations.class) == ops（singleton 同一实例，按类型与按名称一致）
+    // 待 B 断言：拦截器轨迹 log-enter → timer-start → target → timer-end → log-exit
 }
 ```
 
 图书借阅 + 短信渠道（L07、T18）：
 
 ```java
-ctx.register("eventPublisher", LibraryEventBus.class, ScopeType.SINGLETON);
+ctx.register("eventBus", LibraryEventBus.class, ScopeType.SINGLETON);
 ctx.register("smsClient", LegacySmsClient.class, ScopeType.SINGLETON);
 ctx.register("smsNotice", SmsNoticeAdapter.class, ScopeType.SINGLETON);
 // 其余仓储、日期来源、libraryService 见 C 的文档；装配入口在 start 后订阅监听器：
 EventPublisher bus = ctx.getBean(EventPublisher.class);
 bus.subscribe(new NoticeListener(ctx.getBean(SmsNoticeAdapter.class)));
 bus.subscribe(new AuditListener());
-// 断言：借阅成功、pushText 恰好一次、收件人与正文正确、minispring-core 一行未改
+// 已断言：借阅成功、pushText 恰好一次、收件人与正文正确、审计各一次、失败不触发
+// 待 B 断言：AOP 仍生效
 ```
 
 注意 `LibraryService` 的构造器参数类型是接口（`EventPublisher`、`ReaderRepository` 等），
@@ -149,15 +151,31 @@ mvn -B clean test
 | `VenueRegistrationTest` | 4 | V01 回执/记录/通知内容一致、`@Qualifier` 选中邮件渠道、两次登记累计、空参数不落库 |
 | `LibraryNoticeListenerTest` | 5 | T16 成功各一次、失败都不触发、归还只进审计、换短信渠道不改流程、事件按 type 分流 |
 | `SmsNoticeAdapterTest` | 4 | T17 成功一次调用、false 抛明确异常、第三方签名未被改、空接收者不调网关 |
+| `VenueContainerWiringTest` | 4 | T14 容器装配：回执/记录/通知、Qualifier 选中邮件、singleton 同一实例、注入生效 |
+| `LibrarySmsContainerWiringTest` | 3 | T18-D 容器装配图书 + 短信渠道：网关一次、失败不触发、组件单例 |
 
-本次运行结果：`Tests run: 43, Failures: 0, Errors: 0, Skipped: 0`（含 C 已有 30 条），
-`BUILD SUCCESS`。这是真实执行结果，失败项为零；尚未执行的 T14、T18 不计入通过。
+本次运行结果：`Tests run: 63, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`。
+构成为 C 的图书业务 30 条、A 的容器 9 条、C 的 T18 接线 4 条、D 的 20 条。
+这是真实执行结果，失败项为零；**AOP 相关断言尚未执行**，见下节。
+
+两个业务演示也已实际运行（命令见 README），输出核对无误：
+
+```text
+回执：场地已登记:A-801:教学楼201
+登记总数：1
+内存记录：[A-801:教学楼201]
+邮件通知次数：1，收件人：小林，内容：场地已登记:A-801:教学楼201
+校内公告次数：0（说明 Qualifier 选中了邮件渠道）
+```
 
 ## 七、尚未完成与已知限制
 
-- T14（场地集成，含监控增强）、T18（容器联调）等 A 的容器合并、B 的 AOP 完成后补写并运行；
-  V02"两次获取同一实例且代理增强正确"同属这一类。
-- 没有写 `main` 演示入口：`new MiniApplicationContext()` 目前不存在，写了也编译不过，等容器合并后再加。
+- **AOP 增强未就绪**：`minispring-core` 的 `aop`、`metrics` 包仍为空，`@Monitored` 目前不产生代理，
+  `getBeanAccessStats()` 恒返回 `(0,0,0)`。因此以下断言属"待 B"：
+  V02 的"代理增强正确"、T14 的拦截器轨迹（log-enter → timer-start → target → timer-end → log-exit）、
+  T18 的"AOP 仍生效"。这些不能提前写成通过。
+- 容器目前按"已注册实现类可赋值给参数类型"匹配依赖；`DateProvider` 这类函数式接口不能用 lambda 注册，
+  必须提供有 public 无参构造器的具体类（演示与测试里各给了一个 `FixedDateProvider`）。
 - 通知内容格式（`场地已登记:…`、`借阅成功:…`）由本实现约定，报告中需与测试断言保持一致。
 - 收件人用读者/负责人标识代替真实手机号，`Reader` 没有联系方式字段。
 - 只做同步通知，不做重试、异步消息或通知失败后的业务补偿；短信失败只让适配器抛异常。
@@ -172,5 +190,6 @@ mvn -B clean test
 测试只需断言两个数字不变；二是适配器的价值不在多一个类，而在"第三方签名一个字没改"——
 反射测试把这条约束固定下来，比在报告里口头声明可靠。
 
-还没做完的是容器装配：T14、T18 需要 A 的容器和 B 的代理，目前只能把装配代码与断言先写在文档里，
-等代码合并后再跑真实结果，不能提前写成"通过"。
+还没做完的是监控增强：A 的容器已经合并，注入、Qualifier、singleton 的断言都真实跑过了，
+但 B 的代理与拦截器链还没进仓库，所以 `@Monitored` 现在不产生代理，V02 的"代理增强正确"和
+T14 的拦截器轨迹只能等 B 提交后再补，不能提前写成"通过"。

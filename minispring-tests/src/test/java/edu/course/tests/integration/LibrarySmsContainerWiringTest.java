@@ -1,0 +1,136 @@
+package edu.course.tests.integration;
+
+import edu.course.library.domain.Book;
+import edu.course.library.domain.BookStatus;
+import edu.course.library.domain.LibraryException;
+import edu.course.library.domain.Reader;
+import edu.course.library.domain.ReaderType;
+import edu.course.library.event.EventPublisher;
+import edu.course.library.event.LibraryEventBus;
+import edu.course.library.listener.AuditListener;
+import edu.course.library.listener.NoticeListener;
+import edu.course.library.notification.LegacySmsClient;
+import edu.course.library.notification.SmsNoticeAdapter;
+import edu.course.library.service.LibraryService;
+import edu.course.library.store.BookRepository;
+import edu.course.library.store.InMemoryBookRepository;
+import edu.course.library.store.InMemoryLoanRecordRepository;
+import edu.course.library.store.InMemoryReaderRepository;
+import edu.course.library.store.LoanRecordRepository;
+import edu.course.library.store.ReaderRepository;
+import edu.course.minispring.api.ScopeType;
+import edu.course.minispring.context.MiniApplicationContext;
+import edu.course.tests.fixtures.FixedDateProvider;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+/**
+ * T18（D 侧）/ L07：不改 minispring-core，用容器装配图书借阅并换成短信渠道。
+ *
+ * <p>证明"换通知渠道不需要修改借阅主流程、事件与监听器"：容器只多注册一个
+ * {@link SmsNoticeAdapter}，订阅的仍是原来那个 {@code NoticeListener} 类，
+ * 借阅流程一行没动，短信网关被调用一次。</p>
+ *
+ * <p>尚未覆盖：AOP 增强仍生效（{@code @Monitored} 的拦截器轨迹）。B 的代理与拦截器链尚未提交，
+ * 相关断言见 {@code docs/D-场地与通知适配设计.md}。</p>
+ */
+@DisplayName("T18-D：容器装配图书借阅并切换到短信渠道")
+class LibrarySmsContainerWiringTest {
+
+    private static final String TEACHER_ID = "T001";
+    private static final String BOOK_B = "B002";
+
+    @Test
+    @DisplayName("容器装配：短信适配器注入通知监听器，借阅成功后网关被调用一次")
+    void smsChannelWorksThroughContainer() {
+        try (MiniApplicationContext context = startContext()) {
+            LibraryService service = context.getBean(LibraryService.class);
+            seed(context);
+
+            EventPublisher publisher = context.getBean(EventPublisher.class);
+            SmsNoticeAdapter sms = context.getBean(SmsNoticeAdapter.class);
+            AuditListener audit = new AuditListener();
+            publisher.subscribe(new NoticeListener(sms));
+            publisher.subscribe(audit);
+
+            assertEquals(2, publisher.listenerCount());
+
+            service.borrow(TEACHER_ID, BOOK_B);
+
+            LegacySmsClient client = context.getBean(LegacySmsClient.class);
+            assertEquals(1, client.pushCount(), "第三方短信网关应只被调用一次");
+            assertEquals(TEACHER_ID, client.pushes().get(0).phone());
+            assertEquals("借阅成功:B002:操作系统:应还" + FixedDateProvider.TODAY.plusDays(30),
+                    client.pushes().get(0).text(),
+                    "教师借期 30 天，正文应含教师应还日期");
+            assertEquals(1, audit.count(), "审计监听器同样应收到一次事件");
+        }
+    }
+
+    @Test
+    @DisplayName("短信渠道与借阅流程解耦：借阅失败时不调用网关，也不写审计")
+    void failedBorrowDoesNotTouchSmsChannel() {
+        try (MiniApplicationContext context = startContext()) {
+            LibraryService service = context.getBean(LibraryService.class);
+            seed(context);
+
+            EventPublisher publisher = context.getBean(EventPublisher.class);
+            SmsNoticeAdapter sms = context.getBean(SmsNoticeAdapter.class);
+            AuditListener audit = new AuditListener();
+            publisher.subscribe(new NoticeListener(sms));
+            publisher.subscribe(audit);
+
+            service.borrow(TEACHER_ID, BOOK_B);
+            int pushesAfterBorrow = context.getBean(LegacySmsClient.class).pushCount();
+
+            assertThrows(LibraryException.class,
+                    () -> service.borrow(TEACHER_ID, BOOK_B),
+                    "已借出的图书再次借阅应被拒绝");
+
+            assertEquals(pushesAfterBorrow, context.getBean(LegacySmsClient.class).pushCount());
+            assertEquals(1, audit.count());
+            assertEquals(BookStatus.BORROWED, service.findBook(BOOK_B).orElseThrow().status());
+        }
+    }
+
+    @Test
+    @DisplayName("事件总线与短信适配器在容器中都是单例，订阅不会丢")
+    void publishersAndAdaptersAreSingletons() {
+        try (MiniApplicationContext context = startContext()) {
+            assertSame(context.getBean(EventPublisher.class), context.getBean(EventPublisher.class));
+            assertSame(context.getBean(SmsNoticeAdapter.class), context.getBean(SmsNoticeAdapter.class));
+            assertSame(context.getBean(LegacySmsClient.class), context.getBean(LegacySmsClient.class));
+        }
+    }
+
+    /** 启动容器：仓储、事件总线、日期来源、短信组件与业务外观，全部单例。 */
+    private MiniApplicationContext startContext() {
+        MiniApplicationContext context = new MiniApplicationContext();
+        context.register("readerRepository", InMemoryReaderRepository.class, ScopeType.SINGLETON);
+        context.register("bookRepository", InMemoryBookRepository.class, ScopeType.SINGLETON);
+        context.register("recordRepository", InMemoryLoanRecordRepository.class, ScopeType.SINGLETON);
+        context.register("eventBus", LibraryEventBus.class, ScopeType.SINGLETON);
+        context.register("dateProvider", FixedDateProvider.class, ScopeType.SINGLETON);
+        context.register("smsClient", LegacySmsClient.class, ScopeType.SINGLETON);
+        context.register("smsNotice", SmsNoticeAdapter.class, ScopeType.SINGLETON);
+        context.register("libraryService", LibraryService.class, ScopeType.SINGLETON);
+        context.start();
+        return context;
+    }
+
+    /** 通过容器取出的仓储写入初始数据，顺带验证仓储确实被注入到业务里。 */
+    private void seed(MiniApplicationContext context) {
+        ReaderRepository readers = context.getBean(ReaderRepository.class);
+        readers.save(new Reader(TEACHER_ID, "王老师", ReaderType.TEACHER));
+
+        BookRepository books = context.getBean(BookRepository.class);
+        books.save(new Book(BOOK_B, "操作系统", "汤小丹"));
+
+        LoanRecordRepository records = context.getBean(LoanRecordRepository.class);
+        assertEquals(0, records.findAll().size());
+    }
+}
