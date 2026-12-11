@@ -12,9 +12,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.lang.reflect.Proxy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * T14 / V02（容器装配部分）：场地登记由 MiniSpring 创建、注入并通过接口获取。
@@ -27,12 +30,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
  *   <li>singleton 两次获取必须是同一实例，且取出的仓储就是业务使用的那个。</li>
  * </ol>
  *
- * <p>尚未覆盖：{@code reserve} 上的 {@code @Monitored} 增强（拦截器轨迹、代理身份）。
- * 当前 main 上的容器只做创建与注入，B 的 JDK 代理与拦截器链尚未提交，相关断言在
- * {@code docs/D-场地与通知适配设计.md} 第五节登记为待执行，不在本测试里假装通过。</p>
+ * <p>同时断言代理身份和 reserve 的日志/计时顺序，覆盖 V02 的监控增强。</p>
  */
 @DisplayName("T14：场地登记在容器中的装配与执行")
 class VenueContainerWiringTest {
+    private final List<String> logs = new ArrayList<>();
 
     private static final String ACTIVITY = "A-801";
     private static final String ROOM = "教学楼201";
@@ -46,6 +48,13 @@ class VenueContainerWiringTest {
             VenueOperations operations = context.getBean(VenueOperations.class);
 
             String receipt = operations.reserve(ACTIVITY, ROOM, LEADER);
+
+            assertTrue(Proxy.isProxyClass(operations.getClass()));
+            assertEquals(4, logs.size());
+            assertEquals("[LOG] start reserve", logs.get(0));
+            assertTrue(logs.get(1).startsWith("[TIME] reserve elapsedNs="));
+            assertEquals("[LOG] success reserve", logs.get(2));
+            assertEquals("[LOG] end reserve", logs.get(3));
 
             assertEquals(EXPECTED_RECEIPT, receipt);
 
@@ -110,7 +119,7 @@ class VenueContainerWiringTest {
 
     /** 启动容器：三个业务 Bean 加业务实现，全部单例。 */
     private MiniApplicationContext startContext() {
-        MiniApplicationContext context = new MiniApplicationContext();
+        MiniApplicationContext context = new MiniApplicationContext(logs::add);
         context.register("venueStore", InMemoryVenueStore.class, ScopeType.SINGLETON);
         context.register("campusNotice", CampusNoticeSender.class, ScopeType.SINGLETON);
         context.register("emailNotice", EmailNoticeSender.class, ScopeType.SINGLETON);

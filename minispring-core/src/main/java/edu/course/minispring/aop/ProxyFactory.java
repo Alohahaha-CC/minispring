@@ -3,11 +3,14 @@ package edu.course.minispring.aop;
 import edu.course.minispring.annotation.Monitored;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/** 独立代理入口；容器自动装配留待 A/B 联调接入。 */
+/** JDK 接口代理；独立调用和容器自动包装共用同一执行逻辑。 */
 public final class ProxyFactory {
     private ProxyFactory() { }
 
@@ -18,16 +21,58 @@ public final class ProxyFactory {
         if (!serviceInterface.isInterface() || !serviceInterface.isInstance(target)) {
             throw new IllegalArgumentException("Target must implement the supplied interface");
         }
+        return serviceInterface.cast(createProxy(target, new Class<?>[]{serviceInterface}, output));
+    }
+
+    public static Object wrapIfNeeded(Object target, Consumer<String> output) {
+        Objects.requireNonNull(target);
+        Objects.requireNonNull(output);
+        List<Method> monitored = Arrays.stream(target.getClass().getMethods())
+                .filter(method -> method.isAnnotationPresent(Monitored.class)).toList();
+        if (monitored.isEmpty()) {
+            return target;
+        }
+        Set<Class<?>> interfaces = new LinkedHashSet<>();
+        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+            for (Class<?> contract : type.getInterfaces()) {
+                collectInterfaces(contract, interfaces);
+            }
+        }
+        for (Method method : monitored) {
+            boolean exposed = interfaces.stream().anyMatch(contract -> {
+                try {
+                    contract.getMethod(method.getName(), method.getParameterTypes());
+                    return !java.lang.reflect.Modifier.isStatic(method.getModifiers());
+                } catch (NoSuchMethodException ignored) {
+                    return false;
+                }
+            });
+            if (!exposed) {
+                throw new IllegalArgumentException("@Monitored method must be exposed by an interface: " + method);
+            }
+        }
+        return createProxy(target, interfaces.toArray(Class<?>[]::new), output);
+    }
+
+    private static void collectInterfaces(Class<?> contract, Set<Class<?>> interfaces) {
+        if (interfaces.add(contract)) {
+            for (Class<?> parent : contract.getInterfaces()) {
+                collectInterfaces(parent, interfaces);
+            }
+        }
+    }
+
+    private static Object createProxy(Object target, Class<?>[] interfaces, Consumer<String> output) {
         List<MethodInterceptor> chain = List.of(
                 new LoggingInterceptor(output), new TimingInterceptor(output));
-        Object proxy = Proxy.newProxyInstance(serviceInterface.getClassLoader(),
-                new Class<?>[]{serviceInterface}, (instance, method, args) -> {
+        return Proxy.newProxyInstance(target.getClass().getClassLoader(),
+                interfaces, (instance, method, args) -> {
                     // Object 方法使用代理自身的身份，保证 equals/hashCode 的一致性。
                     if (method.getDeclaringClass() == Object.class) {
                         return switch (method.getName()) {
                             case "equals" -> instance == args[0];
                             case "hashCode" -> System.identityHashCode(instance);
-                            case "toString" -> "MiniSpringProxy[" + serviceInterface.getName() + "]";
+                            case "toString" -> "MiniSpringProxy[" + target.getClass().getName() + "]";
                             default -> throw new IllegalStateException(method.getName());
                         };
                     }
@@ -36,6 +81,5 @@ public final class ProxyFactory {
                             ? chain : List.of();
                     return new MethodInvocation(target, implementation, args, selected).proceed();
                 });
-        return serviceInterface.cast(proxy);
     }
 }

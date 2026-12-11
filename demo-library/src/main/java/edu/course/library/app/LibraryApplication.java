@@ -10,6 +10,7 @@ import edu.course.library.listener.NoticeListener;
 import edu.course.library.notification.LegacySmsClient;
 import edu.course.library.notification.SmsNoticeAdapter;
 import edu.course.library.service.LibraryService;
+import edu.course.library.service.LibraryOperations;
 import edu.course.library.store.BookRepository;
 import edu.course.library.store.InMemoryBookRepository;
 import edu.course.library.store.InMemoryLoanRecordRepository;
@@ -73,7 +74,7 @@ public final class LibraryApplication {
             publisher.subscribe(new NoticeListener(sms));
             publisher.subscribe(audit);
 
-            LibraryService service = context.getBean(LibraryService.class);
+            LibraryOperations service = context.getBean(LibraryOperations.class);
             LegacySmsClient smsClient = context.getBean(LegacySmsClient.class);
 
             System.out.println("== L01 学生借阅 ==");

@@ -13,6 +13,7 @@ import edu.course.library.event.LibraryEvent;
 import edu.course.library.event.LibraryEventBus;
 import edu.course.library.event.LibraryEventType;
 import edu.course.library.service.LibraryService;
+import edu.course.library.service.LibraryOperations;
 import edu.course.library.store.BookRepository;
 import edu.course.library.store.InMemoryBookRepository;
 import edu.course.library.store.InMemoryLoanRecordRepository;
@@ -73,9 +74,9 @@ class LibraryContainerWiringTest {
     @DisplayName("容器按构造器注入装配出可用的 LibraryService，且为单例")
     void containerAssemblesLibraryService() {
         try (MiniApplicationContext context = startContext()) {
-            LibraryService service = context.getBean(LibraryService.class);
+            LibraryOperations service = context.getBean(LibraryOperations.class);
 
-            assertSame(service, context.getBean(LibraryService.class),
+            assertSame(service, context.getBean(LibraryOperations.class),
                     "同一类型重复取应当拿到同一个单例");
             assertSame(context.getBean(BookRepository.class), context.getBean(BookRepository.class),
                     "仓储同样应为单例，避免借出后另一实例查不到状态");
@@ -98,7 +99,7 @@ class LibraryContainerWiringTest {
     @DisplayName("监听器经容器取出的事件总线订阅后，能收到借阅与归还事件")
     void listenerSubscribedThroughContainerReceivesEvents() {
         try (MiniApplicationContext context = startContext()) {
-            LibraryService service = context.getBean(LibraryService.class);
+            LibraryOperations service = context.getBean(LibraryOperations.class);
             seedLibrary(context, service);
 
             EventPublisher publisher = context.getBean(EventPublisher.class);
@@ -129,7 +130,7 @@ class LibraryContainerWiringTest {
     @DisplayName("容器装配下业务失败仍然不改状态、不写记录、不发事件")
     void failedOperationLeavesStateUnchanged() {
         try (MiniApplicationContext context = startContext()) {
-            LibraryService service = context.getBean(LibraryService.class);
+            LibraryOperations service = context.getBean(LibraryOperations.class);
             seedLibrary(context, service);
 
             RecordingEventListener recorder = new RecordingEventListener();
@@ -167,7 +168,7 @@ class LibraryContainerWiringTest {
             context.start();
 
             BeanCreationException failure = assertThrows(BeanCreationException.class,
-                    () -> context.getBean(LibraryService.class));
+                    () -> context.getBean(LibraryOperations.class));
 
             assertTrue(failure.getMessage().contains("Ambiguous"),
                     "应明确报歧义并列出候选 Bean，实际消息：" + failure.getMessage());
@@ -191,7 +192,7 @@ class LibraryContainerWiringTest {
     }
 
     /** 通过容器取出的仓储写入初始数据，顺带验证仓储真的被注入到了业务里。 */
-    private void seedLibrary(MiniApplicationContext context, LibraryService service) {
+    private void seedLibrary(MiniApplicationContext context, LibraryOperations service) {
         ReaderRepository readers = context.getBean(ReaderRepository.class);
         readers.save(new Reader(STUDENT_ID, "张三", ReaderType.STUDENT));
         readers.save(new Reader(SECOND_STUDENT_ID, "李四", ReaderType.STUDENT));

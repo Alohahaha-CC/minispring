@@ -4,6 +4,9 @@ import edu.course.minispring.annotation.Destroy;
 import edu.course.minispring.annotation.Init;
 import edu.course.minispring.annotation.Qualifier;
 import edu.course.minispring.api.ApplicationContext;
+import edu.course.minispring.api.BeanFactory;
+import edu.course.minispring.aop.ProxyFactory;
+import edu.course.minispring.metrics.MetricsBeanFactory;
 import edu.course.minispring.api.BeanAccessStats;
 import edu.course.minispring.api.ScopeType;
 import edu.course.minispring.beans.BeanCreationException;
@@ -23,10 +26,12 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * MiniSpring 的统一入口。
- * A 负责容器基础实现；B 后续在此基础上接入代理和统计装饰器。
+ * A 的容器基础与 B 的代理、统计装饰器在此统一装配。
  */
 public final class MiniApplicationContext implements ApplicationContext {
 
@@ -39,8 +44,30 @@ public final class MiniApplicationContext implements ApplicationContext {
     private final Scope prototypeScope = new PrototypeScope();
     private final Deque<String> creationPath = new ArrayDeque<>();
     private final List<String> initializedSingletons = new ArrayList<>();
+    private final Map<String, Object> singletonTargets = new LinkedHashMap<>();
+    private final Consumer<String> output;
+    private final MetricsBeanFactory metrics = new MetricsBeanFactory(new BeanFactory() {
+        @Override
+        public Object getBean(String name) {
+            return lookup(name);
+        }
+
+        @Override
+        public <T> T getBean(Class<T> type) {
+            return lookup(type);
+        }
+    });
 
     private State state = State.NEW;
+
+    public MiniApplicationContext() {
+        this(System.out::println);
+    }
+
+    /** 可注入日志输出，方便演示及测试，不参与 Bean 依赖解析。 */
+    public MiniApplicationContext(Consumer<String> output) {
+        this.output = Objects.requireNonNull(output);
+    }
 
     @Override
     public synchronized void register(String name, Class<?> beanClass, ScopeType scope) {
@@ -62,6 +89,10 @@ public final class MiniApplicationContext implements ApplicationContext {
 
     @Override
     public synchronized Object getBean(String name) {
+        return metrics.getBean(name);
+    }
+
+    private Object lookup(String name) {
         requireRunning();
 
         BeanDefinition definition = definitions.get(name);
@@ -74,6 +105,10 @@ public final class MiniApplicationContext implements ApplicationContext {
 
     @Override
     public synchronized <T> T getBean(Class<T> type) {
+        return metrics.getBean(type);
+    }
+
+    private <T> T lookup(Class<T> type) {
         requireRunning();
 
         if (type == null) {
@@ -81,15 +116,12 @@ public final class MiniApplicationContext implements ApplicationContext {
         }
 
         BeanDefinition definition = findDefinitionByType(type, "type lookup");
-        return type.cast(getOrCreate(definition));
+        return requireExposedType(getOrCreate(definition), type, definition.name());
     }
 
-    /**
-     * 暂时返回空统计。B 后续实现 MetricsBeanFactory 后替换此处。
-     */
     @Override
     public BeanAccessStats getBeanAccessStats() {
-        return new BeanAccessStats(0, 0, 0);
+        return metrics.getBeanAccessStats();
     }
 
     @Override
@@ -102,7 +134,8 @@ public final class MiniApplicationContext implements ApplicationContext {
 
         for (int index = initializedSingletons.size() - 1; index >= 0; index--) {
             String name = initializedSingletons.get(index);
-            Object bean = singletonScope.remove(name);
+            singletonScope.remove(name);
+            Object bean = singletonTargets.remove(name);
 
             if (bean == null) {
                 continue;
@@ -149,11 +182,25 @@ public final class MiniApplicationContext implements ApplicationContext {
             Object instance = constructor.newInstance(arguments);
             invokeLifecycleMethods(instance, Init.class, "init");
 
+            Object exposed;
+            try {
+                exposed = ProxyFactory.wrapIfNeeded(instance, output);
+            } catch (RuntimeException failure) {
+                // 初始化成功但包装失败：不缓存，并清理已经初始化的原对象。
+                try {
+                    invokeLifecycleMethods(instance, Destroy.class, "destroy");
+                } catch (RuntimeException cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+                throw new BeanCreationException("Failed to proxy bean '" + definition.name() + "'", failure);
+            }
+
             if (definition.scope() == ScopeType.SINGLETON) {
+                singletonTargets.put(definition.name(), instance);
                 initializedSingletons.add(definition.name());
             }
 
-            return instance;
+            return exposed;
         } catch (BeanCreationException exception) {
             throw exception;
         } catch (InstantiationException | IllegalAccessException | InvocationTargetException exception) {
@@ -195,10 +242,18 @@ public final class MiniApplicationContext implements ApplicationContext {
                     ? findDefinitionByType(parameter.getType(), "constructor dependency")
                     : findDefinitionByNameAndType(qualifier.value(), parameter.getType());
 
-            arguments[index] = getOrCreate(dependency);
+            arguments[index] = requireExposedType(getOrCreate(dependency), parameter.getType(), dependency.name());
         }
 
         return arguments;
+    }
+
+    private <T> T requireExposedType(Object bean, Class<T> expectedType, String name) {
+        if (!expectedType.isInstance(bean)) {
+            throw new BeanCreationException("Bean '" + name + "' is a JDK proxy; get or inject it through an interface, not "
+                    + expectedType.getName());
+        }
+        return expectedType.cast(bean);
     }
 
     private BeanDefinition findDefinitionByNameAndType(
