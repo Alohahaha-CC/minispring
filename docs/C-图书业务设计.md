@@ -229,7 +229,7 @@ LibraryEventBus bus = ctx.getBean(LibraryEventBus.class);
 bus.subscribe(new NoticeListener(smsAdapter));
 bus.subscribe(new AuditListener());
 
-LibraryService library = ctx.getBean(LibraryService.class);
+LibraryOperations library = ctx.getBean(LibraryOperations.class); // B 接入 JDK 代理后按接口获取
 library.borrow("S001", "B001");    // 通知、审计各被调用一次
 ```
 

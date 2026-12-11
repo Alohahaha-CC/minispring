@@ -3,8 +3,9 @@
 本文件对应分工表中 D 的"代码责任：场地登记、通知/审计监听器、短信适配、业务装配、README、交付整合；
 测试责任：T14、T16、T17，主负责 T18 联调；报告与图：模块依赖图、观察者/适配器说明、整合报告"。
 
-当前进度：场地登记业务、通知与审计监听器、短信适配器已实现，配套业务测试真实运行通过（共 13 条，含 T16、T17）。
-需要容器与代理的 T14、T18 尚未执行，原因与装配方案见第五节。本文件可直接作为最终 DOCX 的业务部分素材。
+当前进度（2026-12-11）：D 的业务及装配测试共 20 条保持通过，B 已接入容器自动代理和获取统计，
+T14/V02 与 T18 的代理身份、日志/计时及异常路径断言已经补齐。全量 verify 79 条通过（JDK 25、release 21）。
+下方 63 条结果为前次运行记录，最新环境与测试映射见 `B-AOP与统计设计.md`。本文件可作为最终 DOCX 的业务部分素材。
 
 ## 一、场地登记（demo-venue）
 
@@ -113,11 +114,11 @@ try (MiniApplicationContext ctx = new MiniApplicationContext()) {
     ctx.register("venueService", VenueService.class, ScopeType.SINGLETON);
     ctx.start();
 
-    VenueOperations ops = ctx.getBean(VenueOperations.class);   // B 接入代理后此处才是代理
+    VenueOperations ops = ctx.getBean(VenueOperations.class);   // 容器自动返回代理
     String receipt = ops.reserve("A-801", "教学楼201", "小林");
     // 已断言：回执、记录数 1、emailNotice 收到 1 条、"campusNotice" 0 条
     // 已断言：ctx.getBean(VenueOperations.class) == ops（singleton 同一实例，按类型与按名称一致）
-    // 待 B 断言：拦截器轨迹 log-enter → timer-start → target → timer-end → log-exit
+    // 已断言：代理身份，日志 start → TIME elapsedNs → success → end
 }
 ```
 
@@ -132,7 +133,7 @@ EventPublisher bus = ctx.getBean(EventPublisher.class);
 bus.subscribe(new NoticeListener(ctx.getBean(SmsNoticeAdapter.class)));
 bus.subscribe(new AuditListener());
 // 已断言：借阅成功、pushText 恰好一次、收件人与正文正确、审计各一次、失败不触发
-// 待 B 断言：AOP 仍生效
+// 已断言：LibraryOperations 代理调用借阅，成功/失败路径均保留日志和计时
 ```
 
 注意 `LibraryService` 的构造器参数类型是接口（`EventPublisher`、`ReaderRepository` 等），
@@ -156,7 +157,7 @@ mvn -B clean test
 
 本次运行结果：`Tests run: 63, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`。
 构成为 C 的图书业务 30 条、A 的容器 9 条、C 的 T18 接线 4 条、D 的 20 条。
-这是真实执行结果，失败项为零；**AOP 相关断言尚未执行**，见下节。
+这是前次执行结果，失败项为零；2026-12-11 已补齐 AOP 断言并全量运行 79 条通过，见 B 的设计说明。
 
 两个业务演示也已实际运行（命令见 README），输出核对无误：
 
@@ -170,10 +171,9 @@ mvn -B clean test
 
 ## 七、尚未完成与已知限制
 
-- **AOP 增强未就绪**：`minispring-core` 的 `aop`、`metrics` 包仍为空，`@Monitored` 目前不产生代理，
-  `getBeanAccessStats()` 恒返回 `(0,0,0)`。因此以下断言属"待 B"：
-  V02 的"代理增强正确"、T14 的拦截器轨迹（log-enter → timer-start → target → timer-end → log-exit）、
-  T18 的"AOP 仍生效"。这些不能提前写成通过。
+- **AOP 已接通**：V02/T14 的代理身份与日志/计时顺序，以及 T18 短信渠道下借阅成功/失败的监控断言已通过。
+  增强业务必须通过接口获取和注入；图书使用新增的 LibraryOperations，场地使用 VenueOperations。
+  getBeanAccessStats 统计外部获取 Bean 的结果，不统计业务方法调用次数。
 - 容器目前按"已注册实现类可赋值给参数类型"匹配依赖；`DateProvider` 这类函数式接口不能用 lambda 注册，
   必须提供有 public 无参构造器的具体类（演示与测试里各给了一个 `FixedDateProvider`）。
 - 通知内容格式（`场地已登记:…`、`借阅成功:…`）由本实现约定，报告中需与测试断言保持一致。
@@ -190,6 +190,5 @@ mvn -B clean test
 测试只需断言两个数字不变；二是适配器的价值不在多一个类，而在"第三方签名一个字没改"——
 反射测试把这条约束固定下来，比在报告里口头声明可靠。
 
-还没做完的是监控增强：A 的容器已经合并，注入、Qualifier、singleton 的断言都真实跑过了，
-但 B 的代理与拦截器链还没进仓库，所以 `@Monitored` 现在不产生代理，V02 的"代理增强正确"和
-T14 的拦截器轨迹只能等 B 提交后再补，不能提前写成"通过"。
+前期联调时监控增强尚未完成，因此当时将 V02、T14、T18 的 AOP 断言列为待执行。
+2026-12-11 B 已补齐代理、统计及这些业务集成断言，并实际运行通过；最终个人总结应由本人结合最新结果确认。

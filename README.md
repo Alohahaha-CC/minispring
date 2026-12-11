@@ -1,31 +1,34 @@
 # MiniSpring 小组项目
 
-当前状态（2026-12-09，本分支 `feature/venue-notice-d`）：
+当前状态（2026-12-11，本分支 `feature-pqx`）：
 
 | 部分 | 负责人 | 状态 |
 |---|---|---|
 | Maven 多模块骨架、公共 API、四个注解 | 共同 | 已完成 |
 | 容器：注册、查找、构造器 DI、作用域、生命周期 | A | 已实现，已合并进本分支，框架测试 9 条通过 |
-| JDK 代理、`@Monitored`、日志/计时拦截器链、统计装饰器 | B | 2026-12-11：独立代理与日志/计时责任链已实现，5 项测试通过；容器自动接入、统计装饰器待完成 |
+| JDK 代理、`@Monitored`、日志/计时拦截器链、统计装饰器 | B | 已实现并接入容器，B 专项测试 16 条通过；业务集成测试补齐代理身份与日志/计时断言 |
 | 图书借阅业务、策略/状态/模板方法/事件发布 | C | 已合并，业务测试 30 条通过 |
 | 场地登记、通知/审计监听器、短信适配器 | D | 已实现，20 条测试通过（含容器装配） |
 | 两个业务演示入口 | D | 已实现并实际运行通过 |
-| `mvn clean verify` 全量验收 | 全员 | 63 条通过；等 B 的 AOP 合并后需再复核 T09—T13 |
+| 全量 Maven 验证 | 全员 | 本次 `verify` 79 条通过（JDK 25、release 21）；JDK 21 下正式 `clean verify` 仍待复核 |
 
-容器已可用，因此"容器创建对象 + 构造器注入 + `@Qualifier`"这一层是真实跑通的；
-目前 B 的代理与拦截器链已能独立运行，尚未接入容器，所以 V02 的"代理增强正确"、T14 的拦截器轨迹、T18 的"AOP 仍生效"
-三处断言如实标注为待执行，没有写成通过。
+容器已接入代理和统计：初始化原对象后包装代理、缓存最终对外对象，销毁仍作用于原对象。
+场地 V02/T14 与图书短信 T18 已补齐代理及日志/计时断言，两个业务演示均实际运行通过。
 
-## B 的独立 AOP 演示（2026-12-11）
+## B 的 AOP 与统计（2026-12-11）
 
 `ProxyFactory.create` 通过接口生成 JDK 动态代理，识别实现方法上的 `@Monitored`。调用时先记录开始日志，再执行计时拦截器和目标方法，最后记录成功或失败及结束日志。异常路径也计时，原异常传回调用方。每次调用新建责任链状态。
 
-本次环境为 JDK 25、Maven 3.9.10，按 `--release 21` 编译。`AopProxyTest` 的 5 项测试通过，0 失败，0 错误：验证正常返回与执行顺序、未标注方法不增强、原异常传播与 finally、重复调用、代理对象身份。独立演示已实际运行。本次未重跑全量验收，尚未实现容器自动代理及 Bean 获取统计装饰器。
+容器使用 `ProxyFactory.wrapIfNeeded` 自动包装监控对象。增强对象必须通过接口获取或注入；图书服务新增 `LibraryOperations`，场地沿用 `VenueOperations`。普通对象不代理，仍可按具体类获取。
+
+`MetricsBeanFactory` 装饰内部 BeanFactory，只统计外部 `getBean` 请求；内部依赖解析绕过装饰器。`getBeanAccessStats()` 返回总数、成功数、失败数快照，读取快照不计数，业务方法调用不计入 Bean 获取次数。
+
+本次环境为 JDK 25、Maven 3.9.10，按 `--release 21` 编译。全量 `verify`：79 项通过，0 失败、0 错误、0 跳过。B 专项共 16 项：`AopProxyTest` 5 项、`ContextAopMetricsTest` 10 项、`MetricsBeanFactoryTest` 1 项。设计、时序图与测试映射见 [B 的设计说明](docs/B-AOP与统计设计.md)。
 
 项目根目录下执行（当前环境已将现有依赖缓存复制到 `target/maven-repository`）：
 
 ```powershell
-mvn -o "-Dmaven.repo.local=target/maven-repository" -pl minispring-tests -am test "-Dtest=AopProxyTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+mvn -o "-Dmaven.repo.local=target/maven-repository" verify
 java -cp "minispring-core/target/classes;minispring-tests/target/test-classes" edu.course.tests.framework.AopProxyTest
 ```
 
@@ -58,17 +61,18 @@ minispring-project/
 java -version
 mvn -version
 mvn clean test        # 编译并运行全部测试
-mvn clean verify      # 完整验收（当前全部通过；集成测试补齐后再复核）
+mvn clean verify      # 完整验收
 ```
 
-本机实测（JDK 21.0.2、Maven 3.9.16、Windows）：
+本次实测（JDK 25、Maven 3.9.10、Windows；使用上方离线仓库命令执行 verify）：
 
 ```text
-Tests run: 63, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 79, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
-构成：C 的图书业务 30 条、A 的容器 9 条、C 的 T18 接线 4 条、D 的场地/通知/适配/装配 20 条。
+构成：C 的图书业务 30 条、A 的容器 9 条、C 的 T18 接线 4 条、D 的场地/通知/适配/装配 20 条、B 的 AOP 与统计 16 条。
+本次未在 JDK 21 下重跑，也未执行 clean；目标版本为 21 不等于已验证 JDK 21 运行环境。
 测试类使用 `*Test`、`*Tests` 或 `*IT` 命名，统一由 Surefire 执行；测试模块配置了 `failIfNoTests=true`，
 无测试时构建会失败，避免把空骨架误认为验收通过。
 
@@ -83,7 +87,7 @@ java -cp "demo-venue/target/classes;minispring-core/target/classes" edu.course.v
 java -cp "demo-library/target/classes;minispring-core/target/classes" edu.course.library.app.LibraryApplication
 ```
 
-场地演示的实际输出（V01）：
+场地演示的业务输出（V01，省略新增的日志/计时行）：
 
 ```text
 回执：场地已登记:A-801:教学楼201
@@ -93,7 +97,7 @@ java -cp "demo-library/target/classes;minispring-core/target/classes" edu.course
 校内公告次数：0（应为 0，说明 Qualifier 选中了邮件渠道）
 ```
 
-图书演示的实际输出（L01、L03、L05、L07）：
+图书演示的业务输出（L01、L03、L05、L07，省略新增的日志/计时行）：
 
 ```text
 == L01 学生借阅 ==
@@ -119,14 +123,14 @@ java -cp "demo-library/target/classes;minispring-core/target/classes" edu.course
 - 借阅通知与审计（T16）：`LibraryNoticeListenerTest` 断言借阅成功后通知与审计各一次，失败不触发。
 - 短信适配（T17）：`SmsNoticeAdapterTest` 断言 `pushText` 调用一次、`false` 转为 `NotificationFailedException`。
 - 图书容器装配 + 短信（T18）：`LibrarySmsContainerWiringTest` 断言网关调用一次、失败不触发、组件单例。
-- 待 B：V02 的"代理增强正确"、T14 的拦截器轨迹、T18 的"AOP 仍生效"。
+- B：V02/T14 的代理身份与日志/计时顺序、T18 图书短信业务成功/失败时的增强均已补齐断言并通过。
 
 ## 已知限制
 
 - 不做前端、数据库、登录、HTTP API、真实邮件与短信，全部数据在内存中，单线程演示。
 - 未实现 `@Component` 自动扫描与命令模式（进阶选做）。
-- `@Monitored` 目前不产生代理（B 的 AOP 未提交），`getBeanAccessStats()` 恒为 `(0,0,0)`；
-  这两项目前不能作为通过项写入报告。
+- JDK 代理仅支持接口调用；带 `@Monitored` 的 public 实例方法必须在接口中声明。增强对象按具体类获取或注入会明确报错。
+- Bean 获取统计不统计业务方法调用次数；容器内部依赖解析不计数。
 
 ## 协作规则
 

@@ -1,5 +1,7 @@
 package edu.course.library.service;
 
+import edu.course.minispring.annotation.Monitored;
+
 import edu.course.library.domain.Book;
 import edu.course.library.domain.DateProvider;
 import edu.course.library.domain.LoanRecord;
@@ -23,7 +25,7 @@ import java.util.Optional;
  * ——三个仓储、{@link EventPublisher}、{@link DateProvider}。
  * 策略路由与三条流程在此内部装配，避免容器为一个集合参数做特殊处理。</p>
  */
-public final class LibraryService {
+public final class LibraryService implements LibraryOperations {
 
     private final ReaderRepository readers;
     private final BookRepository books;
@@ -51,16 +53,19 @@ public final class LibraryService {
     }
 
     /** 借阅：成功后图书为已借出、生成借出中记录、发布借阅事件。 */
+    @Monitored
     public LoanRecord borrow(String readerId, String bookId) {
         return borrowWorkflow.execute(readerId, bookId);
     }
 
     /** 归还：只允许借阅人本人归还。 */
+    @Monitored
     public LoanRecord returnBook(String readerId, String bookId) {
         return returnWorkflow.execute(readerId, bookId);
     }
 
     /** 借出期间挂失。 */
+    @Monitored
     public LoanRecord reportLost(String readerId, String bookId) {
         return lostReportWorkflow.execute(readerId, bookId);
     }

@@ -12,6 +12,7 @@ import edu.course.library.listener.NoticeListener;
 import edu.course.library.notification.LegacySmsClient;
 import edu.course.library.notification.SmsNoticeAdapter;
 import edu.course.library.service.LibraryService;
+import edu.course.library.service.LibraryOperations;
 import edu.course.library.store.BookRepository;
 import edu.course.library.store.InMemoryBookRepository;
 import edu.course.library.store.InMemoryLoanRecordRepository;
@@ -23,10 +24,14 @@ import edu.course.minispring.context.MiniApplicationContext;
 import edu.course.tests.fixtures.FixedDateProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import java.util.ArrayList;
+import java.util.List;
+import java.lang.reflect.Proxy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * T18（D 侧）/ L07：不改 minispring-core，用容器装配图书借阅并换成短信渠道。
@@ -35,11 +40,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * {@link SmsNoticeAdapter}，订阅的仍是原来那个 {@code NoticeListener} 类，
  * 借阅流程一行没动，短信网关被调用一次。</p>
  *
- * <p>尚未覆盖：AOP 增强仍生效（{@code @Monitored} 的拦截器轨迹）。B 的代理与拦截器链尚未提交，
- * 相关断言见 {@code docs/D-场地与通知适配设计.md}。</p>
+ * <p>同时断言短信渠道下借阅成功和失败时，代理与日志/计时增强仍生效。</p>
  */
 @DisplayName("T18-D：容器装配图书借阅并切换到短信渠道")
 class LibrarySmsContainerWiringTest {
+    private final List<String> logs = new ArrayList<>();
 
     private static final String TEACHER_ID = "T001";
     private static final String BOOK_B = "B002";
@@ -48,7 +53,7 @@ class LibrarySmsContainerWiringTest {
     @DisplayName("容器装配：短信适配器注入通知监听器，借阅成功后网关被调用一次")
     void smsChannelWorksThroughContainer() {
         try (MiniApplicationContext context = startContext()) {
-            LibraryService service = context.getBean(LibraryService.class);
+            LibraryOperations service = context.getBean(LibraryOperations.class);
             seed(context);
 
             EventPublisher publisher = context.getBean(EventPublisher.class);
@@ -60,6 +65,13 @@ class LibrarySmsContainerWiringTest {
             assertEquals(2, publisher.listenerCount());
 
             service.borrow(TEACHER_ID, BOOK_B);
+
+            assertTrue(Proxy.isProxyClass(service.getClass()));
+            assertEquals(4, logs.size());
+            assertEquals("[LOG] start borrow", logs.get(0));
+            assertTrue(logs.get(1).startsWith("[TIME] borrow elapsedNs="));
+            assertEquals("[LOG] success borrow", logs.get(2));
+            assertEquals("[LOG] end borrow", logs.get(3));
 
             LegacySmsClient client = context.getBean(LegacySmsClient.class);
             assertEquals(1, client.pushCount(), "第三方短信网关应只被调用一次");
@@ -75,7 +87,7 @@ class LibrarySmsContainerWiringTest {
     @DisplayName("短信渠道与借阅流程解耦：借阅失败时不调用网关，也不写审计")
     void failedBorrowDoesNotTouchSmsChannel() {
         try (MiniApplicationContext context = startContext()) {
-            LibraryService service = context.getBean(LibraryService.class);
+            LibraryOperations service = context.getBean(LibraryOperations.class);
             seed(context);
 
             EventPublisher publisher = context.getBean(EventPublisher.class);
@@ -92,6 +104,10 @@ class LibrarySmsContainerWiringTest {
                     "已借出的图书再次借阅应被拒绝");
 
             assertEquals(pushesAfterBorrow, context.getBean(LegacySmsClient.class).pushCount());
+            assertEquals(8, logs.size());
+            assertTrue(logs.get(5).startsWith("[TIME] borrow elapsedNs="));
+            assertTrue(logs.get(6).startsWith("[LOG] failed borrow:"));
+            assertEquals("[LOG] end borrow", logs.get(7));
             assertEquals(1, audit.count());
             assertEquals(BookStatus.BORROWED, service.findBook(BOOK_B).orElseThrow().status());
         }
@@ -109,7 +125,7 @@ class LibrarySmsContainerWiringTest {
 
     /** 启动容器：仓储、事件总线、日期来源、短信组件与业务外观，全部单例。 */
     private MiniApplicationContext startContext() {
-        MiniApplicationContext context = new MiniApplicationContext();
+        MiniApplicationContext context = new MiniApplicationContext(logs::add);
         context.register("readerRepository", InMemoryReaderRepository.class, ScopeType.SINGLETON);
         context.register("bookRepository", InMemoryBookRepository.class, ScopeType.SINGLETON);
         context.register("recordRepository", InMemoryLoanRecordRepository.class, ScopeType.SINGLETON);
