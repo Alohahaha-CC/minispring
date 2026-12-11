@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="700" viewBox="0 0 1100 700" font-family="Microsoft YaHei, SimHei, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#33475b"/>
+    </marker>
+    <marker id="arrowTest" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#7a8aa0"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1100" height="700" fill="#ffffff"/>
+
+  <text x="550" y="52" text-anchor="middle" font-size="26" font-weight="bold" fill="#1f2d3d">MiniSpring 模块结构与依赖方向</text>
+  <text x="550" y="84" text-anchor="middle" font-size="16" fill="#5b6b7f">实线＝编译依赖；虚线＝仅测试期依赖；箭头方向＝依赖/使用方向</text>
+
+  <!-- tests -->
+  <rect x="340" y="112" width="420" height="108" rx="12" fill="#fdf3e3" stroke="#d9a441" stroke-width="2"/>
+  <text x="550" y="148" text-anchor="middle" font-size="22" font-weight="bold" fill="#7a4b00">minispring-tests</text>
+  <text x="550" y="176" text-anchor="middle" font-size="14" fill="#7a4b00">框架单元测试 / 业务单元测试 / 集成测试</text>
+  <text x="550" y="200" text-anchor="middle" font-size="14" fill="#7a4b00">T01—T18、V01—V02、L01—L08</text>
+
+  <!-- venue -->
+  <rect x="50" y="300" width="350" height="190" rx="12" fill="#e8f4ea" stroke="#3f8f5a" stroke-width="2"/>
+  <text x="225" y="334" text-anchor="middle" font-size="21" font-weight="bold" fill="#1f5a33">demo-venue</text>
+  <text x="225" y="362" text-anchor="middle" font-size="14" fill="#1f5a33">场地登记（D）</text>
+  <text x="225" y="390" text-anchor="middle" font-size="14" fill="#1f5a33">VenueOperations / VenueService</text>
+  <text x="225" y="414" text-anchor="middle" font-size="14" fill="#1f5a33">VenueStore / InMemoryVenueStore</text>
+  <text x="225" y="438" text-anchor="middle" font-size="14" fill="#1f5a33">EmailNoticeSender（默认渠道）</text>
+  <text x="225" y="462" text-anchor="middle" font-size="14" fill="#1f5a33">reserve 方法标 @Monitored</text>
+
+  <!-- library -->
+  <rect x="700" y="300" width="350" height="190" rx="12" fill="#eaf1fb" stroke="#3a6fb0" stroke-width="2"/>
+  <text x="875" y="334" text-anchor="middle" font-size="21" font-weight="bold" fill="#1b4278">demo-library</text>
+  <text x="875" y="362" text-anchor="middle" font-size="14" fill="#1b4278">图书借阅（C 主写 / D 通知与审计）</text>
+  <text x="875" y="390" text-anchor="middle" font-size="14" fill="#1b4278">LibraryService / BorrowWorkflow</text>
+  <text x="875" y="414" text-anchor="middle" font-size="14" fill="#1b4278">PolicyRouter / BookState</text>
+  <text x="875" y="438" text-anchor="middle" font-size="14" fill="#1b4278">NoticeListener / AuditListener</text>
+  <text x="875" y="462" text-anchor="middle" font-size="14" fill="#1b4278">SmsNoticeAdapter（短信适配）</text>
+
+  <!-- core -->
+  <rect x="340" y="545" width="420" height="130" rx="12" fill="#f0ecfa" stroke="#6a4fa3" stroke-width="3"/>
+  <text x="550" y="585" text-anchor="middle" font-size="23" font-weight="bold" fill="#3d2a70">minispring-core</text>
+  <text x="550" y="614" text-anchor="middle" font-size="14" fill="#3d2a70">容器（A）＋ JDK 代理 / 拦截器链 / 统计装饰器（B）</text>
+  <text x="550" y="638" text-anchor="middle" font-size="14" fill="#3d2a70">只提供注解与 API；不含业务类、不依赖 Spring/Guice</text>
+
+  <!-- tests -> core -->
+  <line x1="560" y1="220" x2="560" y2="541" stroke="#7a8aa0" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#arrowTest)"/>
+  <text x="568" y="380" font-size="13" fill="#7a8aa0">test scope</text>
+
+  <!-- tests -> venue / library -->
+  <path d="M340,160 L225,160 L225,296" fill="none" stroke="#7a8aa0" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#arrowTest)"/>
+  <path d="M760,160 L875,160 L875,296" fill="none" stroke="#7a8aa0" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#arrowTest)"/>
+
+  <!-- venue / library -> core -->
+  <path d="M225,490 L225,518 L430,518 L430,541" fill="none" stroke="#33475b" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M875,490 L875,518 L670,518 L670,541" fill="none" stroke="#33475b" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- same-layer note -->
+  <text x="550" y="284" text-anchor="middle" font-size="13" fill="#95a3b5">两个业务同层，互不依赖，各自只依赖 core</text>
+
+  <!-- forbidden reverse dependency -->
+  <line x1="336" y1="600" x2="150" y2="600" stroke="#c0392b" stroke-width="3" stroke-dasharray="10 6"/>
+  <line x1="228" y1="584" x2="250" y2="616" stroke="#c0392b" stroke-width="4"/>
+  <line x1="250" y1="584" x2="228" y2="616" stroke="#c0392b" stroke-width="4"/>
+  <text x="243" y="640" text-anchor="middle" font-size="13" fill="#c0392b" font-weight="bold">core 不得依赖业务模块</text>
+
+  <text x="550" y="688" text-anchor="middle" font-size="13" fill="#5b6b7f">依赖只朝一个方向：tests → 业务 → core。core 编译期看不到 demo 包，换业务、加业务都不需要改框架。</text>
+</svg>
+
