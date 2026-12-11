@@ -6,15 +6,30 @@
 |---|---|---|
 | Maven 多模块骨架、公共 API、四个注解 | 共同 | 已完成 |
 | 容器：注册、查找、构造器 DI、作用域、生命周期 | A | 已实现，已合并进本分支，框架测试 9 条通过 |
-| JDK 代理、`@Monitored`、日志/计时拦截器链、统计装饰器 | B | 未提交（`aop`、`metrics` 包仍为空），`@Monitored` 暂不产生代理 |
+| JDK 代理、`@Monitored`、日志/计时拦截器链、统计装饰器 | B | 2026-12-11：独立代理与日志/计时责任链已实现，5 项测试通过；容器自动接入、统计装饰器待完成 |
 | 图书借阅业务、策略/状态/模板方法/事件发布 | C | 已合并，业务测试 30 条通过 |
 | 场地登记、通知/审计监听器、短信适配器 | D | 已实现，20 条测试通过（含容器装配） |
 | 两个业务演示入口 | D | 已实现并实际运行通过 |
 | `mvn clean verify` 全量验收 | 全员 | 63 条通过；等 B 的 AOP 合并后需再复核 T09—T13 |
 
 容器已可用，因此"容器创建对象 + 构造器注入 + `@Qualifier`"这一层是真实跑通的；
-只差 B 的代理与拦截器链，所以 V02 的"代理增强正确"、T14 的拦截器轨迹、T18 的"AOP 仍生效"
+目前 B 的代理与拦截器链已能独立运行，尚未接入容器，所以 V02 的"代理增强正确"、T14 的拦截器轨迹、T18 的"AOP 仍生效"
 三处断言如实标注为待执行，没有写成通过。
+
+## B 的独立 AOP 演示（2026-12-11）
+
+`ProxyFactory.create` 通过接口生成 JDK 动态代理，识别实现方法上的 `@Monitored`。调用时先记录开始日志，再执行计时拦截器和目标方法，最后记录成功或失败及结束日志。异常路径也计时，原异常传回调用方。每次调用新建责任链状态。
+
+本次环境为 JDK 25、Maven 3.9.10，按 `--release 21` 编译。`AopProxyTest` 的 5 项测试通过，0 失败，0 错误：验证正常返回与执行顺序、未标注方法不增强、原异常传播与 finally、重复调用、代理对象身份。独立演示已实际运行。本次未重跑全量验收，尚未实现容器自动代理及 Bean 获取统计装饰器。
+
+项目根目录下执行（当前环境已将现有依赖缓存复制到 `target/maven-repository`）：
+
+```powershell
+mvn -o "-Dmaven.repo.local=target/maven-repository" -pl minispring-tests -am test "-Dtest=AopProxyTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+java -cp "minispring-core/target/classes;minispring-tests/target/test-classes" edu.course.tests.framework.AopProxyTest
+```
+
+`target` 是临时构建目录，不提交或打包；执行 `clean` 也会清除其中的依赖缓存。正常 Maven 环境可直接用原有本地仓库，省略 `-o` 和 `-Dmaven.repo.local`。
 
 ## 目录与依赖
 
