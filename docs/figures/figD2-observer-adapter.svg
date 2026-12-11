@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="780" viewBox="0 0 1100 780" font-family="Microsoft YaHei, SimHei, sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#33475b"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1100" height="780" fill="#ffffff"/>
+
+  <text x="550" y="46" text-anchor="middle" font-size="25" font-weight="bold" fill="#1f2d3d">观察者与适配器：借阅成功后的通知链路</text>
+  <text x="550" y="78" text-anchor="middle" font-size="15" fill="#5b6b7f">借阅主流程只发布事件；通知渠道的变化被限制在适配层</text>
+
+  <!-- workflow -->
+  <rect x="50" y="110" width="290" height="120" rx="10" fill="#eaf1fb" stroke="#3a6fb0" stroke-width="2"/>
+  <text x="195" y="148" text-anchor="middle" font-size="19" font-weight="bold" fill="#1b4278">LibraryService / 借阅流程</text>
+  <text x="195" y="176" text-anchor="middle" font-size="14" fill="#1b4278">提交后发一次事件</text>
+  <text x="195" y="200" text-anchor="middle" font-size="14" fill="#1b4278">不认识任何监听器</text>
+
+  <!-- bus -->
+  <rect x="410" y="110" width="260" height="120" rx="10" fill="#fdf3e3" stroke="#d9a441" stroke-width="2"/>
+  <text x="540" y="148" text-anchor="middle" font-size="19" font-weight="bold" fill="#7a4b00">LibraryEventBus</text>
+  <text x="540" y="176" text-anchor="middle" font-size="14" fill="#7a4b00">implements EventPublisher</text>
+  <text x="540" y="200" text-anchor="middle" font-size="14" fill="#7a4b00">同步发布，异常按监听器隔离</text>
+
+  <!-- notice listener -->
+  <rect x="760" y="80" width="300" height="80" rx="10" fill="#e8f4ea" stroke="#3f8f5a" stroke-width="2"/>
+  <text x="910" y="112" text-anchor="middle" font-size="18" font-weight="bold" fill="#1f5a33">NoticeListener（D）</text>
+  <text x="910" y="140" text-anchor="middle" font-size="14" fill="#1f5a33">只处理 BORROWED，发送一条通知</text>
+
+  <!-- audit listener -->
+  <rect x="760" y="180" width="300" height="80" rx="10" fill="#e8f4ea" stroke="#3f8f5a" stroke-width="2"/>
+  <text x="910" y="212" text-anchor="middle" font-size="18" font-weight="bold" fill="#1f5a33">AuditListener（D）</text>
+  <text x="910" y="240" text-anchor="middle" font-size="14" fill="#1f5a33">只追加审计行，不发通知、不抛异常</text>
+
+  <line x1="340" y1="170" x2="406" y2="170" stroke="#33475b" stroke-width="2.5" marker-end="url(#a2)"/>
+  <text x="373" y="160" text-anchor="middle" font-size="13" fill="#33475b">publish</text>
+
+  <path d="M670,150 L720,150 L720,105 L756,105" fill="none" stroke="#33475b" stroke-width="2.5" marker-end="url(#a2)"/>
+  <path d="M670,150 L720,150 L720,205 L756,205" fill="none" stroke="#33475b" stroke-width="2.5" marker-end="url(#a2)"/>
+
+  <!-- NoticeSender interface -->
+  <rect x="760" y="320" width="300" height="80" rx="10" fill="#f0ecfa" stroke="#6a4fa3" stroke-width="2"/>
+  <text x="910" y="352" text-anchor="middle" font-size="18" font-weight="bold" fill="#3d2a70">NoticeSender（接口）</text>
+  <text x="910" y="380" text-anchor="middle" font-size="14" fill="#3d2a70">send(recipient, message)</text>
+
+  <line x1="910" y1="260" x2="910" y2="316" stroke="#33475b" stroke-width="2.5" marker-end="url(#a2)"/>
+
+  <!-- implementations -->
+  <rect x="540" y="450" width="250" height="95" rx="10" fill="#e8f4ea" stroke="#3f8f5a" stroke-width="2"/>
+  <text x="665" y="484" text-anchor="middle" font-size="17" font-weight="bold" fill="#1f5a33">EmailNoticeSender</text>
+  <text x="665" y="510" text-anchor="middle" font-size="13" fill="#1f5a33">模拟邮件，记录收件人/内容</text>
+  <text x="665" y="532" text-anchor="middle" font-size="13" fill="#1f5a33">原有渠道，无需改动</text>
+
+  <rect x="840" y="450" width="230" height="95" rx="10" fill="#fdecea" stroke="#c0392b" stroke-width="2"/>
+  <text x="955" y="484" text-anchor="middle" font-size="17" font-weight="bold" fill="#8c2318">SmsNoticeAdapter</text>
+  <text x="955" y="510" text-anchor="middle" font-size="13" fill="#8c2318">适配器（新增，D）</text>
+  <text x="955" y="532" text-anchor="middle" font-size="13" fill="#8c2318">send → pushText</text>
+
+  <path d="M880,400 L880,425 L665,425 L665,446" fill="none" stroke="#33475b" stroke-width="2.5" marker-end="url(#a2)"/>
+  <path d="M940,400 L955,400 L955,446" fill="none" stroke="#33475b" stroke-width="2.5" marker-end="url(#a2)"/>
+
+  <!-- legacy client -->
+  <rect x="840" y="610" width="230" height="100" rx="10" fill="#f2f2f2" stroke="#666" stroke-width="2" stroke-dasharray="9 6"/>
+  <text x="955" y="645" text-anchor="middle" font-size="17" font-weight="bold" fill="#333">LegacySmsClient</text>
+  <text x="955" y="670" text-anchor="middle" font-size="13" fill="#333">不可修改的第三方组件</text>
+  <text x="955" y="692" text-anchor="middle" font-size="13" fill="#333">pushText(phone, text) : boolean</text>
+
+  <line x1="955" y1="545" x2="955" y2="606" stroke="#33475b" stroke-width="2.5" marker-end="url(#a2)"/>
+
+  <text x="300" y="500" text-anchor="middle" font-size="15" fill="#8c2318" font-weight="bold">false → 抛 NotificationFailedException</text>
+  <text x="300" y="528" text-anchor="middle" font-size="14" fill="#5b6b7f">借阅结果不回滚，异常语义留在适配层</text>
+
+  <rect x="520" y="432" width="570" height="152" rx="14" fill="none" stroke="#8c2318" stroke-width="2" stroke-dasharray="10 7"/>
+  <text x="540" y="572" font-size="14" fill="#8c2318" font-weight="bold">换渠道只改这一层：主流程、事件、监听器都不动</text>
+
+  <text x="550" y="752" text-anchor="middle" font-size="14" fill="#5b6b7f">观察者负责"发不发、发给谁"，适配器负责"怎么发出去"；换渠道时主流程、事件、监听器都不用改。</text>
+</svg>
+
