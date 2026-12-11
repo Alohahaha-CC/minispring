@@ -262,6 +262,8 @@ T16 可直接照这三条断言写：成功操作后每个监听器各收到 1 �
 
 推荐装配顺序（与 5.1 一致）：先注册五个依赖，再注册 `LibraryService`，全部 `SINGLETON`，然后 `start()`，最后才 `getBean`。注意 `register` 只能在 `start()` 之前调用，运行期注册会被拒绝。
 
+D 已按本节完成装配：`LibraryApplication` 里 8 个 Bean 全部单例注册，通知走 `SmsNoticeAdapter`、审计单独订阅，直接 `java -cp` 运行输出与 L01 / L03 / L05 / L07 的预期一致（学生应还 +14、教师 +30、重复借阅被 `BookStateException` 拒绝、归还后回到 AVAILABLE）；容器版的断言见 `LibrarySmsContainerWiringTest` 3 条。
+
 ## 六、测试与真实结果
 
 环境：Windows 11、JDK 25（`javac --release 21`）、Maven 3.9.16、JUnit 5.11.4，本地仓库离线解析。
@@ -278,7 +280,14 @@ BUILD SUCCESS（minispring-core / demo-venue / demo-library / minispring-tests �
 mvn -B clean verify
 Tests run: 43, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
+
+# 全员合并后（main 7e758fb，含 A 的容器、D 的场地与通知适配、两个演示）
+mvn -B clean verify
+Tests run: 63, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
 ```
+
+63 条的构成：本人 34 条（业务 30 + T18 接线 4）、A 的容器 9 条、D 的场地/通知/适配/装配 20 条。本人这部分全绿，且与 D 的监听器联跑无冲突。
 
 | 测试类 | 条数 | 覆盖内容 | 对应验收情境 |
 |---|---|---|---|
@@ -288,7 +297,7 @@ BUILD SUCCESS
 | `LibraryEventPublishTest` | 5 | 每监听器各 1 次、失败不发、异常隔离、退订、提交后送达 | L09 |
 | `LibraryContainerWiringTest` | 4 | 容器装配业务、单例复用、经容器的监听器订阅、失败不改状态、重复实现报歧义 | T18（C 侧） |
 
-失败项：无。按分工，T16（通知/审计）由 D 负责，C 已提供事件契约与可直接抄的监听器示例；T18 的 C 侧（业务在容器中可创建、可注入、可执行）由上面的 `LibraryContainerWiringTest` 证明，剩余部分是 D 把场地与图书一起装配并联调。
+失败项：无。T16（通知/审计）已由 D 按 5.1 的契约实现：`NoticeListener` 只处理借阅事件、正文取事件快照、不查仓储，`AuditListener` 只追加审计行；`LibraryNoticeListenerTest` 5 条覆盖"成功各一次、失败不触发、归还只进审计、换短信渠道流程不动、按 type 分流"，`LibrarySmsContainerWiringTest` 3 条再从容器里验证一遍。T18 的 C 侧由上面的 `LibraryContainerWiringTest` 证明，D 的 `LibraryApplication` 演示已把 A 容器 + C 业务 + 短信适配串起来并跑通。
 
 ### 6.1 报告用图清单
 
@@ -307,7 +316,7 @@ BUILD SUCCESS
 - 事件同步发布，监听器处理时间计入业务调用耗时；监听器失败只记录日志。
 - 未实现续借、预约、罚款计算与"每人最大借阅数"等扩展规则。
 - "一本书同时最多一条借出中记录"由状态校验保证，仓储层未加唯一约束。
-- 业务测试手动装配，端到端演示需等 D 完成容器装配（T18）。
+- 业务测试的手动装配版本与容器装配版本并存（前者用于快速定位业务问题，后者证明可被容器创建），刻意没有合并成一套，避免业务测试必须依赖容器才能跑。
 
 ## 八、骨架问题与修复记录
 
@@ -319,7 +328,8 @@ BUILD SUCCESS
 
 - AI 参与：按分工与验收提纲生成业务骨架、测试用例初稿、本说明初稿。
 - 人工核对：逐类核对规则与 `docs/设计与验收.md` 的"关键约定"是否一致；核对四条模式位置与分工表一致；
-  实际运行 `mvn clean verify` 并核对 30 条结果；对本人的类逐条准备"正常路径、异常路径、对应测试"的答辩说明。
+  实际运行 `mvn clean verify` 并核对本人 34 条（业务 30 + T18 接线 4）结果、核对全员合并后 63 条全绿；
+  对本人的类逐条准备"正常路径、异常路径、对应测试"的答辩说明。
 
 ## 十、个人总结（初稿，待本人修改并按手写签名确认）
 
