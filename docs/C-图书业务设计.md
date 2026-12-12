@@ -264,6 +264,8 @@ T16 可直接照这三条断言写：成功操作后每个监听器各收到 1 �
 
 D 已按本节完成装配：`LibraryApplication` 里 8 个 Bean 全部单例注册，通知走 `SmsNoticeAdapter`、审计单独订阅，直接 `java -cp` 运行输出与 L01 / L03 / L05 / L07 的预期一致（学生应还 +14、教师 +30、重复借阅被 `BookStateException` 拒绝、归还后回到 AVAILABLE）；容器版的断言见 `LibrarySmsContainerWiringTest` 3 条。
 
+B 接入 JDK 代理后增加一条约束：`borrow` / `returnBook` / `reportLost` 标了 `@Monitored`，容器返回的是接口代理，**必须按 `LibraryOperations` 取 Bean**；`getBean(LibraryService.class)` 会抛 `BeanCreationException` 并提示"这是 JDK 代理，请按接口获取"。代理不改变业务语义，测试输出里能看到 `[LOG] start borrow → [TIME] borrow elapsedNs=… → [LOG] success borrow` 的固定顺序，业务失败时记的是 `failed returnBook: LibraryException` 且不吞异常。
+
 ## 六、测试与真实结果
 
 环境：Windows 11、JDK 25（`javac --release 21`）、Maven 3.9.16、JUnit 5.11.4，本地仓库离线解析。
@@ -285,9 +287,14 @@ BUILD SUCCESS
 mvn -B clean verify
 Tests run: 63, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
+
+# B 接入 AOP 与统计后（main dbeed7d，最新）
+mvn -B clean verify
+Tests run: 79, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
 ```
 
-63 条的构成：本人 34 条（业务 30 + T18 接线 4）、A 的容器 9 条、D 的场地/通知/适配/装配 20 条。本人这部分全绿，且与 D 的监听器联跑无冲突。
+79 条的构成：本人 34 条（业务 30 + T18 接线 4）、A 的容器 9 条、D 的场地/通知/适配/装配 20 条、B 的 AOP 与统计 16 条。本人这部分全绿，且与 D 的监听器、B 的代理联跑无冲突——接入代理后原有 34 条断言一条没改语义。
 
 | 测试类 | 条数 | 覆盖内容 | 对应验收情境 |
 |---|---|---|---|
@@ -328,7 +335,7 @@ BUILD SUCCESS
 
 - AI 参与：按分工与验收提纲生成业务骨架、测试用例初稿、本说明初稿。
 - 人工核对：逐类核对规则与 `docs/设计与验收.md` 的"关键约定"是否一致；核对四条模式位置与分工表一致；
-  实际运行 `mvn clean verify` 并核对本人 34 条（业务 30 + T18 接线 4）结果、核对全员合并后 63 条全绿；
+  实际运行 `mvn clean verify` 并核对本人 34 条（业务 30 + T18 接线 4）结果、核对全员合并后 79 条全绿；
   对本人的类逐条准备"正常路径、异常路径、对应测试"的答辩说明。
 
 ## 十、个人总结（初稿，待本人修改并按手写签名确认）
