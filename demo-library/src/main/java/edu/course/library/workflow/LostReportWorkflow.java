@@ -53,6 +53,6 @@ public final class LostReportWorkflow extends AbstractCirculationWorkflow<LoanRe
 
     @Override
     protected void publishEvent(Reader reader, Book book, LoanRecord result) {
-        events.publish(new BookLostEvent(result, reader, book, Instant.now()));
+        events.publish(new BookLostEvent(result, reader, book.snapshot(), Instant.now()));
     }
 }

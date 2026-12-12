@@ -20,8 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** T15 组成之一：观察者模式（事件发布）的行为测试，也为 T16 的通知/审计监听器提供契约依据。 */
-@DisplayName("L09 事件发布：成功各发一次、失败不发、异常隔离")
+/**
+ * 观察者模式（事件发布）的行为测试，为 T16 的通知/审计监听器提供契约依据。
+ *
+ * <p>对应任务书 B06：借阅成功后同步发布一次事件，通知与审计各收到一次；失败不发布。</p>
+ */
+@DisplayName("B06 事件发布：成功各发一次、失败不发、异常隔离、事件为快照")
 class LibraryEventPublishTest {
 
     private LibraryFixture fixture;
@@ -99,5 +103,20 @@ class LibraryEventPublishTest {
 
         assertEquals(List.of(BookStatus.BORROWED), observedStatus);
         assertEquals(List.of(true), observedActiveLoan);
+    }
+
+    @Test
+    @DisplayName("事件持有图书快照：后续归还不会改变已发出事件里的状态")
+    void eventCarriesBookSnapshotNotLiveReference() {
+        fixture.service().borrow(LibraryFixture.STUDENT_ID, LibraryFixture.BOOK_A);
+        LibraryEvent borrowed = fixture.recorder().last();
+        assertEquals(BookStatus.BORROWED, borrowed.book().status());
+
+        fixture.service().returnBook(LibraryFixture.STUDENT_ID, LibraryFixture.BOOK_A);
+
+        assertEquals(BookStatus.BORROWED, borrowed.book().status(),
+                "借阅事件里的状态应停在借出当时，不随归还变成可借");
+        assertEquals(BookStatus.AVAILABLE,
+                fixture.service().findBook(LibraryFixture.BOOK_A).orElseThrow().status());
     }
 }
