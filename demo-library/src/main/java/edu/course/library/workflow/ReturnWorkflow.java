@@ -53,6 +53,6 @@ public final class ReturnWorkflow extends AbstractCirculationWorkflow<LoanRecord
 
     @Override
     protected void publishEvent(Reader reader, Book book, LoanRecord result) {
-        events.publish(new BookReturnedEvent(result, reader, book, Instant.now()));
+        events.publish(new BookReturnedEvent(result, reader, book.snapshot(), Instant.now()));
     }
 }

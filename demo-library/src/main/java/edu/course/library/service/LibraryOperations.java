@@ -2,7 +2,6 @@ package edu.course.library.service;
 
 import edu.course.library.domain.Book;
 import edu.course.library.domain.LoanRecord;
-import edu.course.library.policy.PolicyRouter;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,5 +14,4 @@ public interface LibraryOperations {
     Optional<LoanRecord> findActiveLoan(String bookId);
     List<LoanRecord> loansOf(String readerId);
     List<Book> availableBooks();
-    PolicyRouter policies();
 }

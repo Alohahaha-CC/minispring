@@ -34,4 +34,14 @@ public final class LostState implements BookState {
     public BookState reportLost(Book book) {
         throw new BookStateException(book.id(), code(), "挂失");
     }
+
+    @Override
+    public BookState sendToMaintenance(Book book) {
+        throw new BookStateException(book.id(), code(), "送修");
+    }
+
+    @Override
+    public BookState finishMaintenance(Book book) {
+        throw new BookStateException(book.id(), code(), "结束维修");
+    }
 }

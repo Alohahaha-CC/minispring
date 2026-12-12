@@ -55,6 +55,6 @@ public final class BorrowWorkflow extends AbstractCirculationWorkflow<LoanRecord
 
     @Override
     protected void publishEvent(Reader reader, Book book, LoanRecord result) {
-        events.publish(new BookBorrowedEvent(result, reader, book, Instant.now()));
+        events.publish(new BookBorrowedEvent(result, reader, book.snapshot(), Instant.now()));
     }
 }
