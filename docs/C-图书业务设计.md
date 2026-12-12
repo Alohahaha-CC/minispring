@@ -13,8 +13,8 @@
 |---|---|---|
 | `domain.Reader` | 读者（不可变）：编号、姓名、类型 | `id()`、`type()` |
 | `domain.ReaderType` | 学生 / 教师 | `label()` |
-| `domain.Book` | 图书：编号、书名、作者与**当前状态对象** | `borrow()`、`returnBack()`、`reportLost()`、`status()` |
-| `domain.BookStatus` | 可借 / 已借出 / 已遗失 | `label()` |
+| `domain.Book` | 图书：编号、书名、作者与**当前状态对象** | `borrow()`、`returnBack()`、`reportLost()`、`sendToMaintenance()`、`finishMaintenance()`、`snapshot()`、`status()` |
+| `domain.BookStatus` | 可借 / 已借出 / 维修中 / 已遗失 | `label()` |
 | `domain.LoanRecord` | 借阅记录（不可变）：借出日、应还日、归还日、状态 | `borrowed(...)`、`returned(date)`、`lost()`、`overdue(today)`、`overdueDays(today)` |
 | `domain.LoanStatus` | 借出中 / 已归还 / 已遗失 | `label()` |
 | `domain.DateProvider` | 业务日期来源，便于固定日期测试 | `today()` |
@@ -41,6 +41,10 @@
 | R7 | 归还成功：图书转"可借"、同一记录置"已归还"并写归还日、发布 1 次归还事件 | — |
 | R8 | 只有借出中的图书能挂失；挂失后图书与记录进入"已遗失"终态 | `BookStateException` |
 | R9 | 未登记读者/图书：`ReaderNotFoundException` / `BookNotFoundException` | 不产生任何副作用 |
+| R10 | 只有"可借"图书能送修；"维修中"拒绝借阅、归还与挂失；维修结束回到"可借" | `BookStateException`，状态不变 |
+
+对照任务书：R1 / R3 / R4 对应 B02—B04，R10 对应 B02 的 `MAINTENANCE` 与 B04 的"借维修中图书必须拒绝"，
+R5 / R7 对应 B05，R3 的事件部分对应 B06；R8（挂失）是本组在任务书之外保留的扩展，已标注不占用验收编号。
 
 ## 三、计算模型
 
@@ -52,19 +56,25 @@
 逾期天数  overdueDays  = max(0, t - dueDate)   （按自然日计，ChronoUnit.DAYS）
 ```
 
-例子（测试 `L07` 使用的固定日期）：学生 2026-03-02 借出 → 应还 2026-03-16；
+例子（逾期用例使用的固定日期）：学生 2026-03-02 借出 → 应还 2026-03-16；
 2026-03-16 当天 `overdue=false`、逾期 0 天；2026-03-22 逾期 6 天。
 
 不变量：**同一本书在任意时刻最多只有一条"借出中"记录**（由 R1 状态校验保证，仓储层未加唯一约束）。
 
-图书状态迁移：
+图书状态迁移（`MAINTENANCE` 为任务书 B02 必做状态，`LOST` 为本组保留的挂失终态）：
 
 ```text
-AVAILABLE --borrow--> BORROWED --returnBack--> AVAILABLE
-BORROWED  --reportLost--> LOST(终态)
-AVAILABLE --returnBack / reportLost--> 拒绝
-BORROWED  --borrow--> 拒绝
-LOST      --任意操作--> 拒绝
+AVAILABLE  --borrow-->           BORROWED
+BORROWED   --returnBack-->       AVAILABLE
+BORROWED   --reportLost-->       LOST（终态）
+AVAILABLE  --sendToMaintenance--> MAINTENANCE
+MAINTENANCE--finishMaintenance--> AVAILABLE
+
+拒绝路径（状态均保持不变）：
+AVAILABLE   --returnBack / reportLost / finishMaintenance--> 拒绝
+BORROWED    --borrow / sendToMaintenance / finishMaintenance--> 拒绝
+MAINTENANCE --borrow / returnBack / reportLost / sendToMaintenance--> 拒绝
+LOST        --任意操作--> 拒绝
 ```
 
 ![图 1 图书状态迁移图](figures/fig1-book-state.png)
@@ -102,15 +112,16 @@ LibraryService.borrow(readerId, bookId)
 
 ### 2. 状态（C：`state`）
 
-- 问题：图书能否借/还/挂失取决于当前状态，散落的 `if` 会重复且容易漏判。
-- 类：`BookState`（接口）+ `AvailableState`、`BorrowedState`、`LostState`（无字段单例）。
-- 关键方法：`borrow(Book)`、`returnBack(Book)`、`reportLost(Book)`；允许时返回下一状态，禁止时抛异常。
-- 执行例子：已借出图书点"借阅" → `BorrowedState.borrow` 抛 `BookStateException`，`Book.state` 未被改写。
+- 问题：图书能否借/还/挂失/送修取决于当前状态，散落的 `if` 会重复且容易漏判。
+- 类：`BookState`（接口）+ `AvailableState`、`BorrowedState`、`MaintenanceState`、`LostState`（无字段单例）。
+- 关键方法：`borrow(Book)`、`returnBack(Book)`、`reportLost(Book)`、`sendToMaintenance(Book)`、`finishMaintenance(Book)`；允许时返回下一状态，禁止时抛异常。
+- 执行例子：维修中的图书点"借阅" → `MaintenanceState.borrow` 抛 `BookStateException`，`Book.state` 未被改写；
+  这条就是任务书 L04 的业务依据，借阅流程里没有任何"维修"字样。
 - 收益：规则集中在各状态类，新增状态不改 `Book`；代价：类数量增加，状态对象需保持无状态。
 - **已知耦合**：`domain` 与 `state` 两个包互相引用 —— `Book` 持有 `BookState` 字段，状态对象又接收 `Book` 作参数。
-  这是状态模式的固有结构（见 图 3），收益是 `Book` 里没有任何 `if/else`，判断全部下沉到三个状态类。
+  这是状态模式的固有结构（见 图 3），收益是 `Book` 里没有任何 `if/else`，判断全部下沉到四个状态类。
 - 替代方案：枚举 + `switch`（状态少时更短，但分支会随操作数相乘增长）。
-- 测试证据：`BookStateTest`（8 条，含"借两次""可借归还""遗失终态"）。
+- 测试证据：`BookStateTest`（15 条，含"维修中拒绝借阅/归还""维修结束回到可借""遗失终态""快照不随原书变化"）。
 
 ### 3. 模板方法（C：`workflow`）
 
@@ -131,7 +142,10 @@ LibraryService.borrow(readerId, bookId)
 - 收益：业务与通知解耦，可动态增减监听器；代价：事件同步发布，监听器耗时会计入业务调用。
 - 设计决策：**单个监听器抛异常时只记录日志并继续其余监听器，不向上传播**。事件在业务提交后发布，此时无法回滚；
   若把监听器异常抛给调用方，会出现"业务已成功却被报告为失败"。代价是通知失败需监听器自行记录。
-- 测试证据：`LibraryEventPublishTest`（每个监听器各 1 次、失败不发、异常隔离、退订、提交后送达）。
+- 第二个设计决策：**事件持有 `book.snapshot()` 的副本，而不是图书实例本身**。`Book` 是可变的，
+  借出事件发出后若再归还，同一实例的状态就变了；不拷贝的话，监听器稍后读 `event.book().status()`
+  看到的会是"可借"，与事件发生时的"已借出"不符。快照的代价是每次发布多一个小对象。
+- 测试证据：`LibraryEventPublishTest`（6 条：每个监听器各 1 次、失败不发、异常隔离、退订、提交后送达、快照不随原书变化）。
 
 ## 五、给 D 的接口契约与装配约定
 
@@ -288,20 +302,26 @@ mvn -B clean verify
 Tests run: 63, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 
-# B 接入 AOP 与统计后（main dbeed7d，最新）
+# B 接入 AOP 与统计后（main dbeed7d）
 mvn -B clean verify
 Tests run: 79, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
+
+# 补 MAINTENANCE 状态、按任务书重排 L01—L05 并修正事件快照后（本地，待提交）
+mvn -B clean verify
+Tests run: 89, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
 ```
 
-79 条的构成：本人 34 条（业务 30 + T18 接线 4）、A 的容器 9 条、D 的场地/通知/适配/装配 20 条、B 的 AOP 与统计 16 条。本人这部分全绿，且与 D 的监听器、B 的代理联跑无冲突——接入代理后原有 34 条断言一条没改语义。
+89 条的构成：本人 44 条（业务 40 + T18 接线 4）、A 的容器 9 条、D 的场地/通知/适配/装配 20 条、B 的 AOP 与统计 16 条。
+本人这部分全绿，且与 D 的监听器、B 的代理联跑无冲突——接入代理后原有断言一条没改语义。
 
 | 测试类 | 条数 | 覆盖内容 | 对应验收情境 |
 |---|---|---|---|
-| `BorrowPolicyTest` | 6 | 学生 14 / 教师 30、按类型路由、缺策略与重复注册报错 | L01 |
-| `BookStateTest` | 8 | 三状态迁移与拒绝路径、终态 | L02 |
-| `LibraryBorrowReturnTest` | 11 | 借阅成功/失败、未知读者与图书、本人归还、代还拒绝、无借出归还、挂失、逾期计算、借还两轮、可借列表 | L03—L08 |
-| `LibraryEventPublishTest` | 5 | 每监听器各 1 次、失败不发、异常隔离、退订、提交后送达 | L09 |
+| `BorrowPolicyTest` | 6 | 学生 14 / 教师 30、按类型路由、缺策略与重复注册报错 | B01、L01、L02 |
+| `BookStateTest` | 15 | 四状态迁移与拒绝路径：可借/已借出/维修中/已遗失，含"维修中拒绝借阅与归还""结束维修回到可借""快照不随原书变化" | B02、B04、B05 |
+| `LibraryBorrowReturnTest` | 13 | L01 学生借、L02 教师借、L03 再借已借出、L04 借维修中（状态/记录/事件/通知/审计全不变）、L05 归还与再借；另含未登记读者、代还、未借出归还、维修中归还、挂失、逾期、可借列表等补充项 | B01—B05、L01—L05 |
+| `LibraryEventPublishTest` | 6 | 每监听器各 1 次、失败不发、异常隔离、退订、提交后送达、事件为快照 | B06 |
 | `LibraryContainerWiringTest` | 4 | 容器装配业务、单例复用、经容器的监听器订阅、失败不改状态、重复实现报歧义 | T18（C 侧） |
 
 失败项：无。T16（通知/审计）已由 D 按 5.1 的契约实现：`NoticeListener` 只处理借阅事件、正文取事件快照、不查仓储，`AuditListener` 只追加审计行；`LibraryNoticeListenerTest` 5 条覆盖"成功各一次、失败不触发、归还只进审计、换短信渠道流程不动、按 type 分流"，`LibrarySmsContainerWiringTest` 3 条再从容器里验证一遍。T18 的 C 侧由上面的 `LibraryContainerWiringTest` 证明，D 的 `LibraryApplication` 演示已把 A 容器 + C 业务 + 短信适配串起来并跑通。
@@ -310,7 +330,7 @@ BUILD SUCCESS
 
 | 图 | 文件（`docs/figures/`） | 建议插入位置 | 说明 |
 |---|---|---|---|
-| 图 1 图书状态迁移图 | `fig1-book-state.png`（2600×1320） | "计算模型 / 状态迁移" 之后 | 三个状态、三条合法迁移、五类被拒绝迁移 |
+| 图 1 图书状态迁移图 | `fig1-book-state.png`（2600×1560） | "计算模型 / 状态迁移" 之后 | 四个状态、五条合法迁移，并单列 L04 的"维修中拒绝借阅" |
 | 图 2 借阅执行时序图 | `fig2-borrow-sequence.png`（2880×1800） | "业务模式说明 / 模板方法" 附近 | 七个参与者、八个步骤、失败路径 |
 | 图 3 业务类关系图 | `fig3-business-classes.png`（3000×2000） | "领域模型" 之后 | 七个包、依赖方向、`domain` 与 `state` 的已知耦合 |
 
@@ -323,6 +343,8 @@ BUILD SUCCESS
 - 事件同步发布，监听器处理时间计入业务调用耗时；监听器失败只记录日志。
 - 未实现续借、预约、罚款计算与"每人最大借阅数"等扩展规则。
 - "一本书同时最多一条借出中记录"由状态校验保证，仓储层未加唯一约束。
+- 挂失（`LOST`）是任务书未要求的扩展状态，按组长意见保留；验收与报告以 B02 的三态
+  （`AVAILABLE` / `BORROWED` / `MAINTENANCE`）为准，挂失相关测试一律标"补充"，不占用 L 编号。
 - 业务测试的手动装配版本与容器装配版本并存（前者用于快速定位业务问题，后者证明可被容器创建），刻意没有合并成一套，避免业务测试必须依赖容器才能跑。
 
 ## 八、骨架问题与修复记录
