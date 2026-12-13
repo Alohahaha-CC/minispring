@@ -3,9 +3,9 @@
 本文件对应分工表中 D 的"代码责任：场地登记、通知/审计监听器、短信适配、业务装配、README、交付整合；
 测试责任：T14、T16、T17，主负责 T18 联调；报告与图：模块依赖图、观察者/适配器说明、整合报告"。
 
-当前进度（2026-12-11）：D 的业务及装配测试共 20 条保持通过，B 已接入容器自动代理和获取统计，
-T14/V02 与 T18 的代理身份、日志/计时及异常路径断言已经补齐。全量 verify 79 条通过（JDK 25、release 21）。
-下方 63 条结果为前次运行记录，最新环境与测试映射见 `B-AOP与统计设计.md`。本文件可作为最终 DOCX 的业务部分素材。
+当前进度（2026-12-13）：D 的业务及装配测试共 22 条通过，其中新增维修场景容器级集成验证 2 条（T18-D / L04）。
+T14/V02 与 T18 的代理身份、日志/计时及异常路径断言已经补齐。JDK 21 下全量 clean verify 95 条通过，0 失败、0 错误、0 跳过。
+本文件可作为最终 DOCX 的业务部分素材。
 
 ## 一、场地登记（demo-venue）
 
@@ -100,9 +100,9 @@ AuditListener ：任何事件 → 追加一行 "审计:类型:读者:图书:记�
 
 ## 五、容器装配（T14 / T18 已执行）
 
-A 的容器（`MiniApplicationContext`、`Scope`、`BeanDefinition`）已合并进本分支并通过测试，
-下面的装配现已由 `VenueContainerWiringTest`、`LibrarySmsContainerWiringTest` 真实执行。
-`@Monitored` 的增强仍要等 B 的 JDK 代理与拦截器链，因此拦截器轨迹那几条断言单独列为待执行。
+A 的容器（`MiniApplicationContext`、`Scope`、`BeanDefinition`）已合并进 main 并通过测试，
+下面的装配现已由 `VenueContainerWiringTest`、`LibrarySmsContainerWiringTest`、`LibraryMaintenanceContainerWiringTest` 真实执行。
+`@Monitored` 的代理与拦截器链由 B 完成，正常路径五条日志、失败路径 `failed` 的轨迹都已断言通过，不再有待执行项。
 
 场地登记（V01、V02、T14）：
 
@@ -154,10 +154,10 @@ mvn -B clean test
 | `SmsNoticeAdapterTest` | 4 | T17 成功一次调用、false 抛明确异常、第三方签名未被改、空接收者不调网关 |
 | `VenueContainerWiringTest` | 4 | T14 容器装配：回执/记录/通知、Qualifier 选中邮件、singleton 同一实例、注入生效 |
 | `LibrarySmsContainerWiringTest` | 3 | T18-D 容器装配图书 + 短信渠道：网关一次、失败不触发、组件单例 |
+| `LibraryMaintenanceContainerWiringTest` | 2 | T18-D / L04 维修场景：借维修中图书时状态/记录/事件/通知/审计全不新增且失败轨迹完整；结束维修后可正常借出 |
 
-本次运行结果：`Tests run: 63, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`。
-构成为 C 的图书业务 30 条、A 的容器 9 条、C 的 T18 接线 4 条、D 的 20 条。
-这是前次执行结果，失败项为零；2026-12-11 已补齐 AOP 断言并全量运行 79 条通过，见 B 的设计说明。
+本次运行结果：`Tests run: 95, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`（JDK 21、Maven 3.9.16）。
+构成为 C 的图书业务 40 条、A 的容器与默认工厂 10 条、C 的 T18 接线 4 条、D 的 22 条、B 的 AOP 与统计 19 条。
 
 两个业务演示也已实际运行（命令见 README），输出核对无误：
 
@@ -169,11 +169,13 @@ mvn -B clean test
 校内公告次数：0（说明 Qualifier 选中了邮件渠道）
 ```
 
-## 七、尚未完成与已知限制
+## 七、已知限制与遗留事项
 
-- **AOP 已接通**：V02/T14 的代理身份与日志/计时顺序，以及 T18 短信渠道下借阅成功/失败的监控断言已通过。
+- **AOP 已接通**：V02/T14 的代理身份与日志/计时顺序，以及 T18 短信渠道下借阅成功/失败、借维修中图书失败的监控断言已通过。
   增强业务必须通过接口获取和注入；图书使用新增的 LibraryOperations，场地使用 VenueOperations。
   getBeanAccessStats 统计外部获取 Bean 的结果，不统计业务方法调用次数。
+- **维修场景的联调责任已闭环**：维修状态本身由 C 在 `Book`/`BookState` 里实现（`sendToMaintenance` / `finishMaintenance`），
+  D 不再手改业务状态机，只补容器级集成验证：借维修中图书走完整链路也不新增记录、事件、通知与审计，维修结束后可正常借出。
 - 容器目前按"已注册实现类可赋值给参数类型"匹配依赖；`DateProvider` 这类函数式接口不能用 lambda 注册，
   必须提供有 public 无参构造器的具体类（演示与测试里各给了一个 `FixedDateProvider`）。
 - 通知内容格式（`场地已登记:…`、`借阅成功:…`）由本实现约定，报告中需与测试断言保持一致。
@@ -190,5 +192,6 @@ mvn -B clean test
 测试只需断言两个数字不变；二是适配器的价值不在多一个类，而在"第三方签名一个字没改"——
 反射测试把这条约束固定下来，比在报告里口头声明可靠。
 
-前期联调时监控增强尚未完成，因此当时将 V02、T14、T18 的 AOP 断言列为待执行。
-2026-12-11 B 已补齐代理、统计及这些业务集成断言，并实际运行通过；最终个人总结应由本人结合最新结果确认。
+前期联调时监控增强尚未完成，当时把 V02、T14、T18 的 AOP 断言列为待执行；B 补齐代理、统计后这些断言已实际运行通过。
+C 补上维修状态后，我这边的工作从"自己写维修逻辑"退回本职工作：不改业务状态机，只在容器装配下验证
+"借维修中图书不产生任何副作用、修好后能正常借出"，把 T18 的联调责任收口。

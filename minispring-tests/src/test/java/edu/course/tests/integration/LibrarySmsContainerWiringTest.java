@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * T18（D 侧）/ L07：不改 minispring-core，用容器装配图书借阅并换成短信渠道。
+ * T18（D 侧）/ L06、L07：不改 minispring-core，用容器装配图书借阅并换成短信渠道。
  *
  * <p>证明"换通知渠道不需要修改借阅主流程、事件与监听器"：容器只多注册一个
  * {@link SmsNoticeAdapter}，订阅的仍是原来那个 {@code NoticeListener} 类，
@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>同时断言短信渠道下借阅成功和失败时，代理与日志/计时增强仍生效。</p>
  */
-@DisplayName("T18-D：容器装配图书借阅并切换到短信渠道")
+@DisplayName("T18-D / L06—L07：容器装配图书借阅并切换到短信渠道")
 class LibrarySmsContainerWiringTest {
     private final List<String> logs = new ArrayList<>();
 
@@ -50,7 +50,7 @@ class LibrarySmsContainerWiringTest {
     private static final String BOOK_B = "B002";
 
     @Test
-    @DisplayName("容器装配：短信适配器注入通知监听器，借阅成功后网关被调用一次")
+    @DisplayName("L06 经容器取接口调用被监控方法：借阅成功后网关被调用一次，五条日志完整")
     void smsChannelWorksThroughContainer() {
         try (MiniApplicationContext context = startContext()) {
             LibraryOperations service = context.getBean(LibraryOperations.class);
@@ -85,7 +85,7 @@ class LibrarySmsContainerWiringTest {
     }
 
     @Test
-    @DisplayName("短信渠道与借阅流程解耦：借阅失败时不调用网关，也不写审计")
+    @DisplayName("L06 失败路径：借阅失败时不调用网关，也不写审计")
     void failedBorrowDoesNotTouchSmsChannel() {
         try (MiniApplicationContext context = startContext()) {
             LibraryOperations service = context.getBean(LibraryOperations.class);

@@ -15,11 +15,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * T17：短信适配器调用第三方接口，正确映射 success / false。
+ * T17 / L08：短信适配器调用第三方接口，正确映射 success / false。
  *
  * <p>另用反射确认第三方组件的类声明与方法签名没被改动，避免"为了适配改第三方"的做法。</p>
  */
-@DisplayName("T17 短信适配：调用一次、内容一致、false 转明确异常")
+@DisplayName("T17 / L08 短信适配：调用一次、内容一致、false 转明确异常")
 class SmsNoticeAdapterTest {
 
     private static final String PHONE = "13800000001";

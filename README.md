@@ -1,6 +1,6 @@
 # MiniSpring 小组项目
 
-当前状态（2026-12-13，本分支 `feature-pqx`，已合入 A 的 `b1e903f` 和本地 main 的维修状态）：
+当前状态（2026-12-13，`main`，A/B/C/D 四人的实现已全部合入）：
 
 | 部分 | 负责人 | 状态 |
 |---|---|---|
@@ -8,12 +8,13 @@
 | 容器：注册、查找、构造器 DI、作用域、生命周期 | A | 容器测试 9 条及 DefaultBeanFactoryTest 1 条通过 |
 | JDK 代理、`@Monitored`、日志/计时拦截器链、统计装饰器 | B | 专项 19 条通过；新增完整轨迹、原运行时异常及默认工厂统计集成证据 |
 | 图书借阅业务、策略/状态/模板方法/事件发布 | C | 含 MAINTENANCE 维修状态，业务测试 40 条通过 |
-| 场地登记、通知/审计监听器、短信适配器 | D | 已实现，20 条测试通过（含容器装配） |
+| 场地登记、通知/审计监听器、短信适配器 | D | 已实现，22 条测试通过（含场地/短信容器装配与维修场景集成验证） |
 | 两个业务演示入口 | D | 已实现并实际运行通过 |
-| 全量 Maven 验证 | 全员 | JDK 21.0.12.1 下 clean verify：93 条通过，0 失败、0 错误、0 跳过 |
+| 全量 Maven 验证 | 全员 | JDK 21 下 clean verify：95 条通过，0 失败、0 错误、0 跳过 |
 
 容器已接入代理和统计：初始化原对象后包装代理、缓存最终对外对象，销毁仍作用于原对象。
 场地 V02/T14 与图书短信 T18 已补齐代理及日志/计时断言，两个业务演示均实际运行通过。
+维修场景已在容器层验证：借维修中图书走完整链路也不新增记录、事件、通知与审计，维修结束后可正常借出。
 
 ## B 的 AOP 与统计（2026-12-13）
 
@@ -23,12 +24,14 @@
 
 请求路径为 `MiniApplicationContext → MetricsBeanFactory → DefaultBeanFactory → Context.lookup`。默认工厂沿用 A 的原始 lookup 委托；统计只包住外部 `getBean` 请求，内部依赖解析绕过装饰器。`getBeanAccessStats()` 返回总数、成功数、失败数快照，读取快照及业务方法调用不计数。
 
-本次使用 JDK 21.0.12.1、Maven 3.9.10 执行 clean verify：93 项通过。B 专项共 19 项：`AopProxyTest` 7 项、`ContextAopMetricsTest` 11 项、`MetricsBeanFactoryTest` 1 项。设计、正常/异常时序图和 T09—T13 精确映射见 [B 的设计说明](docs/B-AOP与统计设计.md)。
+B 完成时使用 JDK 21.0.12.1、Maven 3.9.10 执行 clean verify：93 项通过；D 补齐维修场景集成验证后复跑为全量 95 项通过。B 专项共 19 项：`AopProxyTest` 7 项、`ContextAopMetricsTest` 11 项、`MetricsBeanFactoryTest` 1 项。设计、正常/异常时序图和 T09—T13 精确映射见 [B 的设计说明](docs/B-AOP与统计设计.md)。
 
-项目根目录下执行（本机实际 JDK 路径如下，其他机器改为自己的 JDK 21 路径；离线命令需要依赖已缓存）：
+项目根目录下执行（先把 `JAVA_HOME` 指向本机的 JDK 21，路径按自己的安装位置改；离线命令需要依赖已缓存）：
 
 ```powershell
-$env:JAVA_HOME = 'C:/Users/Cecilia/.jdks/ms-21.0.12.1'
+# 把 D:\JDK 换成自己的 JDK 21 安装目录（Windows 用反斜杠或正斜杠均可）
+$env:JAVA_HOME = 'D:\JDK'
+$env:Path = "$env:JAVA_HOME\bin;" + $env:Path
 mvn -version
 mvn -o "-Dmaven.repo.local=$env:USERPROFILE/.m2/repository" clean verify
 java -cp "minispring-core/target/classes;minispring-tests/target/test-classes" edu.course.tests.framework.AopProxyTest
@@ -66,14 +69,14 @@ mvn clean test        # 编译并运行全部测试
 mvn clean verify      # 完整验收
 ```
 
-本次实测（Microsoft JDK 21.0.12.1、Maven 3.9.10、Windows；使用上方离线命令执行 clean verify）：
+本次实测（JDK 21、Maven 3.9+、Windows；使用上方离线命令执行 clean verify）：
 
 ```text
-Tests run: 93, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 95, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
-构成：C 的图书业务 40 条、A 的容器与默认工厂 10 条、C 的 T18 接线 4 条、D 的场地/通知/适配/装配 20 条、B 的 AOP 与统计 19 条。JDK 21 下编译、测试均实际执行，两个业务 main 也已重新运行成功。
+构成：C 的图书业务 40 条、A 的容器与默认工厂 10 条、C 的 T18 接线 4 条、D 的场地/通知/适配/装配/维修集成 22 条、B 的 AOP 与统计 19 条。JDK 21 下编译、测试均实际执行，两个业务 main 也已重新运行成功。
 测试类使用 `*Test`、`*Tests` 或 `*IT` 命名，统一由 Surefire 执行；测试模块配置了 `failIfNoTests=true`，
 无测试时构建会失败，避免把空骨架误认为验收通过。
 
@@ -124,6 +127,7 @@ java -cp "demo-library/target/classes;minispring-core/target/classes" edu.course
 - 借阅通知与审计（T16）：`LibraryNoticeListenerTest` 断言借阅成功后通知与审计各一次，失败不触发。
 - 短信适配（T17）：`SmsNoticeAdapterTest` 断言 `pushText` 调用一次、`false` 转为 `NotificationFailedException`。
 - 图书容器装配 + 短信（T18）：`LibrarySmsContainerWiringTest` 断言网关调用一次、失败不触发、组件单例。
+- 维修场景集成（T18-D / L04）：`LibraryMaintenanceContainerWiringTest` 断言借维修中图书时状态、记录、事件、通知、审计都不新增，失败路径的日志/计时仍完整；结束维修后可正常借出。
 - B：V02/T14 的代理身份与日志/计时顺序、T18 图书短信业务成功/失败时的增强均已补齐断言并通过。
 
 ## 已知限制

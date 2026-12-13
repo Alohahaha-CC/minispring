@@ -101,7 +101,7 @@ mvn -o "-Dmaven.repo.local=$env:USERPROFILE/.m2/repository" clean verify
 | VenueContainerWiringTest | 4（既有测试增强） | T14/V02：业务结果、Qualifier、单例、注入、代理身份和五条日志顺序断言 |
 | LibrarySmsContainerWiringTest | 3（既有测试增强） | T18：短信渠道仍保留代理增强，借阅失败不发通知但仍记录耗时及失败 |
 
-本轮 B 专项共 19 项（7 + 11 + 1），比前轮新增 3 项。全量 93 项另含 A 的 10 项（其中默认工厂 1 项）、C 的业务 40 项、C 的容器接线 4 项及 D 的 20 项。业务演示的本轮运行记录见 README。
+本轮 B 专项共 19 项（7 + 11 + 1），比前轮新增 3 项。B 完成时全量 93 项另含 A 的 10 项（其中默认工厂 1 项）、C 的业务 40 项、C 的容器接线 4 项及 D 的 20 项；D 随后补 2 条维修场景容器级集成验证，全员合并的最新一次 clean verify 为 95 项，见 README 与 `设计与验收.md`。业务演示的本轮运行记录见 README。
 
 ### T09—T13 精确映射
 

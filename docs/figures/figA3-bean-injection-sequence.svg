@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="760" viewBox="0 0 980 760" font-family="SimSun, 'Microsoft YaHei', sans-serif">
+  <rect width="980" height="760" fill="#ffffff"/>
+  <style>
+    .head { font-size:14px; font-weight:bold; fill:#1a1a1a; text-anchor:middle; }
+    .lifeline { stroke:#999; stroke-width:1; stroke-dasharray:4,3; }
+    .msg { font-size:12.5px; fill:#222; }
+    .ret { font-size:12px; fill:#666; }
+    .arrow { stroke:#2b579a; stroke-width:1.3; fill:none; marker-end:url(#arr); }
+    .darrow { stroke:#c55a11; stroke-width:1.3; fill:none; stroke-dasharray:5,3; marker-end:url(#arr2); }
+  </style>
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#2b579a"/></marker>
+    <marker id="arr2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c55a11"/></marker>
+  </defs>
+
+  <text x="490" y="28" class="head" font-size="19">图3　Bean 创建及依赖注入时序图</text>
+
+  <!-- 生命线 x 坐标 -->
+  <!-- 调用者 70, Context 210, Metrics 360, Default 510, Scope 660, Proxy 800, 目标 900 -->
+  <g font-family="SimSun, 'Microsoft YaHei', sans-serif">
+    <text x="70" y="66" class="head">调用者</text>
+    <text x="210" y="66" class="head">Context</text>
+    <text x="360" y="66" class="head">MetricsBeanFactory</text>
+    <text x="510" y="66" class="head">DefaultBeanFactory</text>
+    <text x="660" y="66" class="head">Scope</text>
+    <text x="800" y="66" class="head">ProxyFactory</text>
+    <text x="900" y="66" class="head">目标Bean</text>
+  </g>
+  <line x1="70" y1="72" x2="70" y2="730" class="lifeline"/>
+  <line x1="210" y1="72" x2="210" y2="730" class="lifeline"/>
+  <line x1="360" y1="72" x2="360" y2="730" class="lifeline"/>
+  <line x1="510" y1="72" x2="510" y2="730" class="lifeline"/>
+  <line x1="660" y1="72" x2="660" y2="730" class="lifeline"/>
+  <line x1="800" y1="72" x2="800" y2="730" class="lifeline"/>
+  <line x1="900" y1="72" x2="900" y2="730" class="lifeline"/>
+
+  <!-- 1 -->
+  <path class="arrow" d="M70 104 L208 104"/>
+  <text x="120" y="96" class="msg">getBean(接口类型)</text>
+  <!-- 2 -->
+  <path class="arrow" d="M210 132 L358 132"/>
+  <text x="255" y="124" class="msg">getBean（计数 total+1）</text>
+  <!-- 3 -->
+  <path class="arrow" d="M360 160 L508 160"/>
+  <text x="400" y="152" class="msg">getOrCreate（不计数）</text>
+  <!-- 4 -->
+  <path class="arrow" d="M510 188 L658 188"/>
+  <text x="545" y="180" class="msg">单例？查缓存 / 新建</text>
+  <!-- 5 -->
+  <path class="arrow" d="M660 216 L512 216"/>
+  <text x="565" y="236" class="ret">未命中 → 创建</text>
+  <!-- 6 -->
+  <path class="arrow" d="M510 252 L510 252"/>
+  <text x="120" y="244" class="msg">读唯一 public 构造器，解析每个参数</text>
+  <!-- 7 递归 -->
+  <path class="darrow" d="M520 280 L908 280"/>
+  <text x="640" y="272" class="msg">递归 getOrCreate 依赖（绕过统计）</text>
+  <!-- 8 new -->
+  <path class="arrow" d="M510 320 L898 320"/>
+  <text x="650" y="312" class="msg">反射构造并注入依赖</text>
+  <!-- 9 init -->
+  <path class="arrow" d="M510 348 L898 348"/>
+  <text x="650" y="340" class="msg">执行 @Init</text>
+  <!-- 10 wrap -->
+  <path class="arrow" d="M510 376 L798 376"/>
+  <text x="590" y="368" class="msg">wrapIfNeeded（标 @Monitored？）</text>
+  <!-- 11 proxy -->
+  <path class="arrow" d="M800 404 L898 404"/>
+  <text x="825" y="396" class="msg">生成 JDK 代理</text>
+  <!-- 12 cache -->
+  <path class="arrow" d="M800 432 L662 432"/>
+  <text x="680" y="424" class="msg">缓存对外对象</text>
+  <path class="arrow" d="M510 460 L898 460"/>
+  <text x="630" y="452" class="msg">单独保存原始目标（供 @Destroy）</text>
+  <!-- 13 return -->
+  <path class="darrow" d="M660 500 L512 500"/>
+  <path class="darrow" d="M510 500 L362 500"/>
+  <path class="darrow" d="M360 500 L212 500"/>
+  <path class="darrow" d="M210 500 L72 500"/>
+  <text x="200" y="520" class="ret">返回最终对外对象（代理或原对象）</text>
+
+  <!-- 异常说明 -->
+  <rect x="40" y="560" width="900" height="130" rx="6" fill="#fdf6f0" stroke="#c55a11" stroke-width="1.2"/>
+  <text x="60" y="586" class="msg" font-weight="bold">异常与约束</text>
+  <text x="60" y="610" class="msg">· 创建失败的对象不能进入 singleton 缓存，创建中的依赖链标记必须复位。</text>
+  <text x="60" y="634" class="msg">· 构造器参数找不到依赖时报缺失，多候选且无 @Qualifier 时报歧义，A→B→A 报循环依赖路径。</text>
+  <text x="60" y="658" class="msg">· prototype 每次新建、完成注入与 @Init，但不自动 @Destroy；再次 getBean 走左侧分支重建。</text>
+  <text x="60" y="682" class="msg">· 销毁时按成功初始化的逆序作用于“原始目标”，而不是代理对象。</text>
+</svg>
