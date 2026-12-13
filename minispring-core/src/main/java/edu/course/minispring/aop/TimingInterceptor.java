@@ -12,6 +12,7 @@ public final class TimingInterceptor implements MethodInterceptor {
 
     @Override
     public Object invoke(MethodInvocation invocation) throws Throwable {
+        output.accept("[TIME] start " + invocation.method().getName());
         long start = System.nanoTime();
         try {
             return invocation.proceed();

@@ -118,7 +118,7 @@ try (MiniApplicationContext ctx = new MiniApplicationContext()) {
     String receipt = ops.reserve("A-801", "教学楼201", "小林");
     // 已断言：回执、记录数 1、emailNotice 收到 1 条、"campusNotice" 0 条
     // 已断言：ctx.getBean(VenueOperations.class) == ops（singleton 同一实例，按类型与按名称一致）
-    // 已断言：代理身份，日志 start → TIME elapsedNs → success → end
+    // 已断言：代理身份，LOG start → TIME start → TIME elapsedNs → LOG success → LOG end
 }
 ```
 

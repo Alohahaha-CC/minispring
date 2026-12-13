@@ -67,11 +67,12 @@ class LibrarySmsContainerWiringTest {
             service.borrow(TEACHER_ID, BOOK_B);
 
             assertTrue(Proxy.isProxyClass(service.getClass()));
-            assertEquals(4, logs.size());
+            assertEquals(5, logs.size());
             assertEquals("[LOG] start borrow", logs.get(0));
-            assertTrue(logs.get(1).startsWith("[TIME] borrow elapsedNs="));
-            assertEquals("[LOG] success borrow", logs.get(2));
-            assertEquals("[LOG] end borrow", logs.get(3));
+            assertEquals("[TIME] start borrow", logs.get(1));
+            assertTrue(logs.get(2).startsWith("[TIME] borrow elapsedNs="));
+            assertEquals("[LOG] success borrow", logs.get(3));
+            assertEquals("[LOG] end borrow", logs.get(4));
 
             LegacySmsClient client = context.getBean(LegacySmsClient.class);
             assertEquals(1, client.pushCount(), "第三方短信网关应只被调用一次");
@@ -104,10 +105,11 @@ class LibrarySmsContainerWiringTest {
                     "已借出的图书再次借阅应被拒绝");
 
             assertEquals(pushesAfterBorrow, context.getBean(LegacySmsClient.class).pushCount());
-            assertEquals(8, logs.size());
-            assertTrue(logs.get(5).startsWith("[TIME] borrow elapsedNs="));
-            assertTrue(logs.get(6).startsWith("[LOG] failed borrow:"));
-            assertEquals("[LOG] end borrow", logs.get(7));
+            assertEquals(10, logs.size());
+            assertEquals("[TIME] start borrow", logs.get(6));
+            assertTrue(logs.get(7).startsWith("[TIME] borrow elapsedNs="));
+            assertTrue(logs.get(8).startsWith("[LOG] failed borrow:"));
+            assertEquals("[LOG] end borrow", logs.get(9));
             assertEquals(1, audit.count());
             assertEquals(BookStatus.BORROWED, service.findBook(BOOK_B).orElseThrow().status());
         }

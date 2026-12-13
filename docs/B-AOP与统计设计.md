@@ -2,7 +2,7 @@
 
 ## 实现范围
 
-2026-12-11 完成 JDK 动态代理、实现方法上的 `@Monitored` 识别、日志/计时责任链、原异常传播、BeanFactory 统计装饰器，以及与 A 的容器、两个业务的集成。
+2026-12-11 完成代理、责任链、统计和业务集成。2026-12-13 在 `feature-pqx` 合入 A 的 `b1e903f` 及本地 main 的维修状态后，补齐完整调用轨迹、运行时异常原实例传播与默认工厂集成验证。当前包含 A、B、C 的整合成果。
 
 | 文件 | 责任 |
 |---|---|
@@ -12,6 +12,7 @@
 | `aop/LoggingInterceptor` | 开始、成功/失败及 finally 结束日志 |
 | `aop/TimingInterceptor` | 使用 nanoTime 测量目标调用间隔，在 finally 输出耗时 |
 | `metrics/MetricsBeanFactory` | 装饰 BeanFactory，统计成功/失败并提供不可变快照 |
+| `context/DefaultBeanFactory`（A） | 包级原始获取入口，委托 Context.lookup，不增加外部请求统计 |
 | `context/MiniApplicationContext` | 初始化、包装、缓存、接口注入、原对象销毁与外部统计边界 |
 
 ## 调用时序
@@ -28,7 +29,7 @@ sequenceDiagram
     Proxy->>Log: 新建 MethodInvocation 后 proceed
     Log->>Log: 输出 start
     Log->>Timer: proceed
-    Timer->>Timer: 记录起始 nanoTime
+    Timer->>Timer: 输出 TIME start，记录起始 nanoTime
     Timer->>Target: 反射调用业务方法一次
     Target-->>Timer: 返回结果或抛出异常
     Timer->>Timer: finally 输出 elapsedNs
@@ -38,6 +39,8 @@ sequenceDiagram
 ```
 
 无注解的方法使用空拦截器链，仍调用同一个目标对象。`InvocationTargetException` 被解包为原始业务异常。`equals`、`hashCode` 使用代理身份，`toString` 返回代理说明，不触发业务日志。
+
+可用于最终报告的矢量图见 [AOP 正常与异常时序图](figures/figB1-aop-sequence.svg)。正常一次调用输出五条框架日志：LOG start、TIME start、TIME elapsedNs、LOG success、LOG end；测试目标另外向同一个记录器写入 target，能直接断言目标处于计时开始和结束之间且执行一次。异常路径将 success 换为 failed，并用 assertSame 检查原始 IllegalStateException。
 
 ## 创建、缓存与销毁
 
@@ -59,8 +62,8 @@ sequenceDiagram
 flowchart LR
     Caller[外部 getBean] --> Context[MiniApplicationContext]
     Context --> Metrics[MetricsBeanFactory 装饰器]
-    Metrics --> Factory[内部 BeanFactory]
-    Factory --> Resolve[查找及创建对象]
+    Metrics --> Factory[DefaultBeanFactory]
+    Factory --> Resolve[Context.lookup 查找及创建对象]
     Resolve --> Dependencies[递归解析依赖]
     Dependencies --> Resolve
     Metrics --> Snapshot[成功数 失败数 总数快照]
@@ -70,6 +73,8 @@ flowchart LR
 
 恒等式：`totalRequests = successfulRequests + failedRequests`。快照使用已有 `BeanAccessStats` record，后续统计变化不影响旧快照。计数更新及读取同步，容器外部获取也保持原有同步边界。
 
+A 的 b1e903f 已在 Context 构造器中接成 `new MetricsBeanFactory(new DefaultBeanFactory(context))`（代码使用字段分两步赋值）。B 复用该接入，不再重复包装，也不改 A 的 lookup、作用域和生命周期实现。当前默认工厂负责原始 lookup 委托，查找/创建算法仍在 Context 内；图中如实展示这一关系。
+
 ## 模式与设计决策
 
 - **代理**：通过接口访问原对象，在业务执行前后增加统一行为。优点是不用在每个业务方法里重复日志和计时；代价是 JDK 代理要求接口。替代方案是类代理，但需要额外字节码支持，本项目不采用。
@@ -78,23 +83,43 @@ flowchart LR
 
 ## 测试与实际结果
 
-本次：Windows、JDK 25、Maven 3.9.10、编译目标 release 21。使用工作区临时依赖缓存执行：
+2026-12-13 实测：Windows、Microsoft JDK 21.0.12.1、Maven 3.9.10、编译目标 release 21。设置 JAVA_HOME 后，使用现有用户依赖缓存离线执行完整清理、编译与验证：
 
 ```powershell
-mvn -o "-Dmaven.repo.local=target/maven-repository" verify
+$env:JAVA_HOME = 'C:/Users/Cecilia/.jdks/ms-21.0.12.1'
+mvn -version
+mvn -o "-Dmaven.repo.local=$env:USERPROFILE/.m2/repository" clean verify
 ```
 
-结果：**79 项，0 失败、0 错误、0 跳过，BUILD SUCCESS**。本次未执行 clean，未在 JDK 21 运行时下复核；正式 JDK 21 clean verify 仍需执行。临时仓库位于 target，不提交，clean 会清除它。
+结果：**93 项，0 失败、0 错误、0 跳过，BUILD SUCCESS**。JDK 21 编译和运行均实际完成。历史上 JDK 25 下的 79 项记录不代表本次结果。本次使用执行权限允许访问 JDK 与已有用户 Maven 仓库；普通环境如有可用的默认仓库，可直接执行 `mvn clean verify`。离线命令需要依赖已缓存。
 
 | 测试类 | 条数 | 覆盖 |
 |---|---|---|
-| AopProxyTest | 5 | 结果和链顺序、无注解跳过、原异常及 finally、连续调用、代理身份 |
-| ContextAopMetricsTest | 10 | T09—T13：自动代理及多接口单例、接口注入和统计边界、prototype、成功/失败计数、失败重试、具体类访问报错、无接口报错、继承接口、逆序清理及异常继续、并发获取计数 |
+| AopProxyTest | 7 | 增加 T09 完整轨迹及目标一次、T10 运行时异常原实例及两层退出顺序 |
+| ContextAopMetricsTest | 11 | 自动代理、多接口单例、接口注入、作用域、异常与生命周期；新增默认工厂下两成功一失败及业务调用不计数 |
 | MetricsBeanFactoryTest | 1 | 名称/类型两种获取、原异常、成功/失败计数、快照不可变 |
-| VenueContainerWiringTest | 4（既有测试增强） | T14/V02：业务结果、Qualifier、单例、注入，增加代理身份和四条日志顺序断言 |
+| VenueContainerWiringTest | 4（既有测试增强） | T14/V02：业务结果、Qualifier、单例、注入、代理身份和五条日志顺序断言 |
 | LibrarySmsContainerWiringTest | 3（既有测试增强） | T18：短信渠道仍保留代理增强，借阅失败不发通知但仍记录耗时及失败 |
 
-另外，场地与图书两个业务 main 入口实际运行成功，成功和失败路径均输出监控日志；其余既有测试保持通过。
+本轮 B 专项共 19 项（7 + 11 + 1），比前轮新增 3 项。全量 93 项另含 A 的 10 项（其中默认工厂 1 项）、C 的业务 40 项、C 的容器接线 4 项及 D 的 20 项。业务演示的本轮运行记录见 README。
+
+### T09—T13 精确映射
+
+| 任务书编号 | 测试方法 | 断言 |
+|---|---|---|
+| T09 | AopProxyTest.t09_recordsCompleteChainWithTargetExecutingOnce | LOG start → TIME start → target → TIME elapsedNs → success → LOG end，目标一次 |
+| T10 | AopProxyTest.t10_runtimeFailureKeepsIdentityAndBothExitStepsInOrder | 原运行时异常同一实例，计时退出早于日志退出，目标一次 |
+| T11 | ContextAopMetricsTest.t11_concreteLookupAndInjectionReportInterfaceRequirement；t13_constructorInjectionUsesProxyAndDoesNotIncreaseExternalCount | 具体类获取/注入明确失败，接口依赖获得代理且实际增强 |
+| T12 | ContextAopMetricsTest.t12_defaultFactoryIntegrationCountsTwoSuccessesAndOneFailureOnly；MetricsBeanFactoryTest | 两成功一失败得到 (3,2,1)，失败不被吞掉，快照不可变 |
+| T13 | ContextAopMetricsTest.t13_constructorInjectionUsesProxyAndDoesNotIncreaseExternalCount；t12_defaultFactoryIntegrationCountsTwoSuccessesAndOneFailureOnly；prototypesHaveSeparateProxiesAndAreNotAutomaticallyDestroyed | 递归依赖不计数，单例代理一致，prototype 对象独立 |
+
+### 本轮设计决策与 AI 核对
+
+保留 A 的默认工厂接入，仅补充可观察的计时开始日志和集成证据，避免在 Context 再包装一层统计导致重复计数。对应业务测试的期望从每次四条日志改为五条，业务规则和通知次数不变。AI 协助修改代码和测试、整理本说明；执行了实际 JDK 21 clean verify，以断言和 Surefire 报告核对结果。
+
+### B 个人总结草稿（待本人确认）
+
+本轮主要补齐代理正常及异常路径的直接证据，并在 A 的默认工厂调整后验证统计边界。新增 target 记录后，可以直接核对拦截器与真实方法的先后；assertSame 则验证传回的是原异常。集成测试证明一次外部获取即使递归创建依赖也只计一次，业务调用不增加 Bean 获取次数。最终个人贡献与理解说明由本人核对后交给整合成员。
 
 ## 当前限制
 

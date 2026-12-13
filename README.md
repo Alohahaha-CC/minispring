@@ -1,38 +1,40 @@
 # MiniSpring 小组项目
 
-当前状态（2026-12-11，本分支 `feature-pqx`）：
+当前状态（2026-12-13，本分支 `feature-pqx`，已合入 A 的 `b1e903f` 和本地 main 的维修状态）：
 
 | 部分 | 负责人 | 状态 |
 |---|---|---|
 | Maven 多模块骨架、公共 API、四个注解 | 共同 | 已完成 |
-| 容器：注册、查找、构造器 DI、作用域、生命周期 | A | 已实现，已合并进本分支，框架测试 9 条通过 |
-| JDK 代理、`@Monitored`、日志/计时拦截器链、统计装饰器 | B | 已实现并接入容器，B 专项测试 16 条通过；业务集成测试补齐代理身份与日志/计时断言 |
-| 图书借阅业务、策略/状态/模板方法/事件发布 | C | 已合并，业务测试 30 条通过 |
+| 容器：注册、查找、构造器 DI、作用域、生命周期 | A | 容器测试 9 条及 DefaultBeanFactoryTest 1 条通过 |
+| JDK 代理、`@Monitored`、日志/计时拦截器链、统计装饰器 | B | 专项 19 条通过；新增完整轨迹、原运行时异常及默认工厂统计集成证据 |
+| 图书借阅业务、策略/状态/模板方法/事件发布 | C | 含 MAINTENANCE 维修状态，业务测试 40 条通过 |
 | 场地登记、通知/审计监听器、短信适配器 | D | 已实现，20 条测试通过（含容器装配） |
 | 两个业务演示入口 | D | 已实现并实际运行通过 |
-| 全量 Maven 验证 | 全员 | 本次 `verify` 79 条通过（JDK 25、release 21）；JDK 21 下正式 `clean verify` 仍待复核 |
+| 全量 Maven 验证 | 全员 | JDK 21.0.12.1 下 clean verify：93 条通过，0 失败、0 错误、0 跳过 |
 
 容器已接入代理和统计：初始化原对象后包装代理、缓存最终对外对象，销毁仍作用于原对象。
 场地 V02/T14 与图书短信 T18 已补齐代理及日志/计时断言，两个业务演示均实际运行通过。
 
-## B 的 AOP 与统计（2026-12-11）
+## B 的 AOP 与统计（2026-12-13）
 
-`ProxyFactory.create` 通过接口生成 JDK 动态代理，识别实现方法上的 `@Monitored`。调用时先记录开始日志，再执行计时拦截器和目标方法，最后记录成功或失败及结束日志。异常路径也计时，原异常传回调用方。每次调用新建责任链状态。
+`ProxyFactory.create` 通过接口生成 JDK 动态代理，识别实现方法上的 `@Monitored`。每次正常监控调用输出 LOG start、TIME start、TIME elapsedNs、LOG success、LOG end 五条日志。异常时 success 变为 failed，原异常传回调用方。每次调用新建责任链状态。
 
 容器使用 `ProxyFactory.wrapIfNeeded` 自动包装监控对象。增强对象必须通过接口获取或注入；图书服务新增 `LibraryOperations`，场地沿用 `VenueOperations`。普通对象不代理，仍可按具体类获取。
 
-`MetricsBeanFactory` 装饰内部 BeanFactory，只统计外部 `getBean` 请求；内部依赖解析绕过装饰器。`getBeanAccessStats()` 返回总数、成功数、失败数快照，读取快照不计数，业务方法调用不计入 Bean 获取次数。
+请求路径为 `MiniApplicationContext → MetricsBeanFactory → DefaultBeanFactory → Context.lookup`。默认工厂沿用 A 的原始 lookup 委托；统计只包住外部 `getBean` 请求，内部依赖解析绕过装饰器。`getBeanAccessStats()` 返回总数、成功数、失败数快照，读取快照及业务方法调用不计数。
 
-本次环境为 JDK 25、Maven 3.9.10，按 `--release 21` 编译。全量 `verify`：79 项通过，0 失败、0 错误、0 跳过。B 专项共 16 项：`AopProxyTest` 5 项、`ContextAopMetricsTest` 10 项、`MetricsBeanFactoryTest` 1 项。设计、时序图与测试映射见 [B 的设计说明](docs/B-AOP与统计设计.md)。
+本次使用 JDK 21.0.12.1、Maven 3.9.10 执行 clean verify：93 项通过。B 专项共 19 项：`AopProxyTest` 7 项、`ContextAopMetricsTest` 11 项、`MetricsBeanFactoryTest` 1 项。设计、正常/异常时序图和 T09—T13 精确映射见 [B 的设计说明](docs/B-AOP与统计设计.md)。
 
-项目根目录下执行（当前环境已将现有依赖缓存复制到 `target/maven-repository`）：
+项目根目录下执行（本机实际 JDK 路径如下，其他机器改为自己的 JDK 21 路径；离线命令需要依赖已缓存）：
 
 ```powershell
-mvn -o "-Dmaven.repo.local=target/maven-repository" verify
+$env:JAVA_HOME = 'C:/Users/Cecilia/.jdks/ms-21.0.12.1'
+mvn -version
+mvn -o "-Dmaven.repo.local=$env:USERPROFILE/.m2/repository" clean verify
 java -cp "minispring-core/target/classes;minispring-tests/target/test-classes" edu.course.tests.framework.AopProxyTest
 ```
 
-`target` 是临时构建目录，不提交或打包；执行 `clean` 也会清除其中的依赖缓存。正常 Maven 环境可直接用原有本地仓库，省略 `-o` 和 `-Dmaven.repo.local`。
+本次仓库位于用户目录下，不会被项目 clean 删除。正常 Maven 环境可直接用默认仓库，省略 `-o` 和 `-Dmaven.repo.local`。`target` 不提交或打包。
 
 ## 目录与依赖
 
@@ -64,15 +66,14 @@ mvn clean test        # 编译并运行全部测试
 mvn clean verify      # 完整验收
 ```
 
-本次实测（JDK 25、Maven 3.9.10、Windows；使用上方离线仓库命令执行 verify）：
+本次实测（Microsoft JDK 21.0.12.1、Maven 3.9.10、Windows；使用上方离线命令执行 clean verify）：
 
 ```text
-Tests run: 79, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 93, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
-构成：C 的图书业务 30 条、A 的容器 9 条、C 的 T18 接线 4 条、D 的场地/通知/适配/装配 20 条、B 的 AOP 与统计 16 条。
-本次未在 JDK 21 下重跑，也未执行 clean；目标版本为 21 不等于已验证 JDK 21 运行环境。
+构成：C 的图书业务 40 条、A 的容器与默认工厂 10 条、C 的 T18 接线 4 条、D 的场地/通知/适配/装配 20 条、B 的 AOP 与统计 19 条。JDK 21 下编译、测试均实际执行，两个业务 main 也已重新运行成功。
 测试类使用 `*Test`、`*Tests` 或 `*IT` 命名，统一由 Surefire 执行；测试模块配置了 `failIfNoTests=true`，
 无测试时构建会失败，避免把空骨架误认为验收通过。
 

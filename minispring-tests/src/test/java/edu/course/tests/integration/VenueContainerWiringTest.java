@@ -50,11 +50,12 @@ class VenueContainerWiringTest {
             String receipt = operations.reserve(ACTIVITY, ROOM, LEADER);
 
             assertTrue(Proxy.isProxyClass(operations.getClass()));
-            assertEquals(4, logs.size());
+            assertEquals(5, logs.size());
             assertEquals("[LOG] start reserve", logs.get(0));
-            assertTrue(logs.get(1).startsWith("[TIME] reserve elapsedNs="));
-            assertEquals("[LOG] success reserve", logs.get(2));
-            assertEquals("[LOG] end reserve", logs.get(3));
+            assertEquals("[TIME] start reserve", logs.get(1));
+            assertTrue(logs.get(2).startsWith("[TIME] reserve elapsedNs="));
+            assertEquals("[LOG] success reserve", logs.get(3));
+            assertEquals("[LOG] end reserve", logs.get(4));
 
             assertEquals(EXPECTED_RECEIPT, receipt);
 

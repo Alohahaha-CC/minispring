@@ -72,7 +72,7 @@ class ContextAopMetricsTest {
     }
 
     @Test
-    void t09_contextAutomaticallyReturnsSameProxyAcrossNamesAndInterfaces() {
+    void contextAutomaticallyReturnsSameProxyAcrossNamesAndInterfaces() {
         var logs = new ArrayList<String>();
         try (var context = context(ScopeType.SINGLETON, logs)) {
             Greeting service = context.getBean(Greeting.class);
@@ -80,16 +80,16 @@ class ContextAopMetricsTest {
             assertSame(service, context.getBean("service"));
             assertSame(service, context.getBean(Extra.class));
             assertEquals("hello", service.greet());
-            assertEquals(4, logs.size());
+            assertEquals(5, logs.size());
             assertEquals("extra", context.getBean(Extra.class).extra());
-            assertEquals(4, logs.size(), "Unannotated methods must not be enhanced");
+            assertEquals(5, logs.size(), "Unannotated methods must not be enhanced");
             assertEquals(new BeanAccessStats(4, 4, 0), context.getBeanAccessStats());
         }
         assertEquals(List.of("init", "destroy"), lifecycle);
     }
 
     @Test
-    void t10_constructorInjectionUsesProxyAndDoesNotIncreaseExternalCount() {
+    void t13_constructorInjectionUsesProxyAndDoesNotIncreaseExternalCount() {
         var logs = new ArrayList<String>();
         try (var context = new MiniApplicationContext(logs::add)) {
             context.register("service", Service.class, ScopeType.SINGLETON);
@@ -99,13 +99,13 @@ class ContextAopMetricsTest {
             assertTrue(Proxy.isProxyClass(consumer.service.getClass()));
             assertEquals("hello", consumer.service.greet());
             assertEquals(new BeanAccessStats(1, 1, 0), context.getBeanAccessStats());
-            assertEquals(4, logs.size());
+            assertEquals(5, logs.size());
         }
         assertEquals(List.of("init", "consumer-destroy", "destroy"), lifecycle);
     }
 
     @Test
-    void t11_prototypesHaveSeparateProxiesAndAreNotAutomaticallyDestroyed() {
+    void prototypesHaveSeparateProxiesAndAreNotAutomaticallyDestroyed() {
         try (var context = context(ScopeType.PROTOTYPE, new ArrayList<>())) {
             var first = context.getBean(Greeting.class);
             var second = context.getBean(Greeting.class);
@@ -117,7 +117,35 @@ class ContextAopMetricsTest {
     }
 
     @Test
-    void t12_successAndFailureAreCountedOnceIncludingInvalidState() {
+    void t12_defaultFactoryIntegrationCountsTwoSuccessesAndOneFailureOnly() {
+        var logs = new ArrayList<String>();
+        try (var context = new MiniApplicationContext(logs::add)) {
+            context.register("service", Service.class, ScopeType.SINGLETON);
+            context.register("consumer", Consumer.class, ScopeType.SINGLETON);
+            context.start();
+            assertEquals(new BeanAccessStats(0, 0, 0), context.getBeanAccessStats());
+
+            // 第一次对外获取会递归创建 service，但只计一个请求。
+            Consumer consumer = context.getBean(Consumer.class);
+            assertEquals(new BeanAccessStats(1, 1, 0), context.getBeanAccessStats());
+            Greeting service = (Greeting) context.getBean("service");
+            assertSame(consumer.service, service);
+            assertTrue(Proxy.isProxyClass(service.getClass()));
+            var failure = assertThrows(BeanCreationException.class, () -> context.getBean("missing"));
+            assertTrue(failure.getMessage().contains("missing"));
+            assertEquals(new BeanAccessStats(3, 2, 1), context.getBeanAccessStats());
+
+            // 业务方法执行不会被误算为 Bean 获取请求，代理仍正常增强。
+            assertEquals("hello", consumer.service.greet());
+            assertEquals("hello", service.greet());
+            assertEquals(10, logs.size());
+            assertEquals(new BeanAccessStats(3, 2, 1), context.getBeanAccessStats());
+        }
+        assertEquals(List.of("init", "consumer-destroy", "destroy"), lifecycle);
+    }
+
+    @Test
+    void successAndFailureAreCountedOnceIncludingInvalidState() {
         var context = new MiniApplicationContext(message -> { });
         context.register("service", Service.class, ScopeType.SINGLETON);
         assertThrows(IllegalStateException.class, () -> context.getBean("service"));
@@ -132,7 +160,7 @@ class ContextAopMetricsTest {
     }
 
     @Test
-    void t13_failedInitializationIsNotCachedAndCanBeRetried() {
+    void failedInitializationIsNotCachedAndCanBeRetried() {
         try (var context = new MiniApplicationContext(message -> { })) {
             context.register("flaky", FlakyService.class, ScopeType.SINGLETON);
             context.start();
@@ -144,7 +172,7 @@ class ContextAopMetricsTest {
     }
 
     @Test
-    void concreteLookupAndInjectionReportInterfaceRequirement() {
+    void t11_concreteLookupAndInjectionReportInterfaceRequirement() {
         try (var context = new MiniApplicationContext(message -> { })) {
             context.register("service", Service.class, ScopeType.SINGLETON);
             context.register("consumer", ConcreteConsumer.class, ScopeType.SINGLETON);

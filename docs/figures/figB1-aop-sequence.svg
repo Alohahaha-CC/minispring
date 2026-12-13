@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="850" viewBox="0 0 1240 850" role="img" aria-labelledby="title desc">
+  <title id="title">B：JDK 代理调用正常与异常时序</title>
+  <desc id="desc">日志外层、计时内层、目标执行一次；正常返回结果，异常时先计时退出再日志退出并传回原异常。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#26364a"/></marker>
+    <style>
+      text{font-family:'Microsoft YaHei','Noto Sans CJK SC',sans-serif;fill:#172b40;font-size:15px}
+      .heading{font-size:24px;font-weight:700}.sub{font-size:14px;fill:#516276}
+      .box{fill:#f3f6fa;stroke:#52667d}.lane{stroke:#b3bfcc;stroke-dasharray:5 5}
+      .call{fill:none;stroke:#26364a;stroke-width:1.5;marker-end:url(#arrow)}
+      .ret{fill:none;stroke:#26364a;stroke-width:1.5;stroke-dasharray:6 4;marker-end:url(#arrow)}
+      .note{fill:#fff;stroke:#7b8da2}.section{font-size:17px;font-weight:700}
+    </style>
+  </defs>
+  <rect width="1240" height="850" fill="white"/>
+  <text x="36" y="42" class="heading">AOP 调用时序：正常返回与运行时异常</text>
+  <text x="36" y="69" class="sub">对应代码：ProxyFactory → LoggingInterceptor → TimingInterceptor → 原始目标；2026-12-13</text>
+  <g text-anchor="middle">
+    <rect x="40" y="94" width="140" height="44" class="box"/><text x="110" y="122">调用者</text>
+    <rect x="255" y="94" width="160" height="44" class="box"/><text x="335" y="122">JDK 代理</text>
+    <rect x="490" y="94" width="170" height="44" class="box"/><text x="575" y="122">日志拦截器</text>
+    <rect x="735" y="94" width="170" height="44" class="box"/><text x="820" y="122">计时拦截器</text>
+    <rect x="1010" y="94" width="170" height="44" class="box"/><text x="1095" y="122">原始业务对象</text>
+  </g>
+  <path d="M110 138V755M335 138V755M575 138V755M820 138V755M1095 138V755" class="lane"/>
+  <text x="36" y="171" class="section">正常路径（T09）</text>
+  <path d="M110 205H335" class="call"/><text x="150" y="195">调用接口方法</text>
+  <path d="M335 239H575" class="call"/><text x="350" y="229">识别注解，新建调用上下文</text>
+  <rect x="496" y="252" width="158" height="30" class="note"/><text x="507" y="272">LOG start</text>
+  <path d="M575 310H820" class="call"/><text x="651" y="300">proceed()</text>
+  <rect x="741" y="322" width="158" height="30" class="note"/><text x="752" y="342">TIME start；记起点</text>
+  <path d="M820 377H1095" class="call"/><text x="854" y="367">proceed → 目标一次</text>
+  <path d="M1095 411H820" class="ret"/><text x="922" y="401">返回结果</text>
+  <rect x="741" y="423" width="158" height="30" class="note"/><text x="752" y="443">finally：输出耗时</text>
+  <path d="M820 478H575" class="ret"/><text x="663" y="468">返回结果</text>
+  <rect x="476" y="490" width="198" height="30" class="note"/><text x="487" y="510">LOG success；finally end</text>
+  <path d="M575 544H110" class="ret"/><text x="241" y="534">经代理返回原业务结果</text>
+  <path d="M36 566H1204" stroke="#d5dce5"/>
+  <text x="36" y="594" class="section">异常路径（T10，调用进入顺序同上）</text>
+  <path d="M1095 628H820" class="ret"/><text x="884" y="618">目标抛出原异常</text>
+  <rect x="741" y="639" width="158" height="30" class="note"/><text x="752" y="659">finally：输出耗时</text>
+  <path d="M820 694H575" class="ret"/><text x="637" y="684">传回同一异常实例</text>
+  <rect x="476" y="704" width="198" height="30" class="note"/><text x="487" y="724">LOG failed；finally end</text>
+  <path d="M575 758H110" class="ret"/><text x="238" y="748">原异常经代理传回调用者</text>
+  <text x="36" y="801" class="sub">测试：目标向同一事件列表写入 target，验证严格先后和执行一次；assertSame 验证运行时异常身份。</text>
+  <text x="36" y="827" class="sub">未标注方法跳过拦截器；每次调用新建 MethodInvocation；内部 this 自调用不经代理。</text>
+</svg>
