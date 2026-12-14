@@ -278,7 +278,7 @@ T16 可直接照这三条断言写：成功操作后每个监听器各收到 1 �
 
 D 已按本节完成装配：`LibraryApplication` 里 8 个 Bean 全部单例注册，通知走 `SmsNoticeAdapter`、审计单独订阅，直接 `java -cp` 运行输出与 L01 / L03 / L05 / L07 的预期一致（学生应还 +14、教师 +30、重复借阅被 `BookStateException` 拒绝、归还后回到 AVAILABLE）；容器版的断言见 `LibrarySmsContainerWiringTest` 3 条。
 
-B 接入 JDK 代理后增加一条约束：`borrow` / `returnBook` / `reportLost` 标了 `@Monitored`，容器返回的是接口代理，**必须按 `LibraryOperations` 取 Bean**；`getBean(LibraryService.class)` 会抛 `BeanCreationException` 并提示"这是 JDK 代理，请按接口获取"。代理不改变业务语义，测试输出里能看到 `[LOG] start borrow → [TIME] borrow elapsedNs=… → [LOG] success borrow` 的固定顺序，业务失败时记的是 `failed returnBook: LibraryException` 且不吞异常。
+B 接入 JDK 代理后增加一条约束：`borrow` / `returnBook` / `reportLost` 标了 `@Monitored`，容器返回的是接口代理，**必须按 `LibraryOperations` 取 Bean**；`getBean(LibraryService.class)` 会抛 `BeanCreationException` 并提示"这是 JDK 代理，请按接口获取"。代理不改变业务语义，测试输出里能看到 `[LOG] start borrow → [TIME] start borrow → [TIME] borrow elapsedNs=… → [LOG] success borrow → [LOG] end borrow` 的固定顺序（共 5 条），业务失败时记的是 `failed returnBook: LibraryException` 且不吞异常。
 
 ## 六、测试与真实结果
 
@@ -364,23 +364,13 @@ A/B 随后合入默认工厂拆分与专项增强、D 补齐维修场景容器�
   实际运行 `mvn clean verify` 并核对本人 44 条（业务 40 + T18 接线 4）结果、核对全员合并后 95 条全绿；
   对本人的类逐条准备"正常路径、异常路径、对应测试"的答辩说明。
 
-## 十、个人总结（初稿，待本人修改并按手写签名确认）
+## 十、个人总结
 
-我负责图书借阅这条业务线：借阅与归还流程、学生教师两种借期策略、图书状态机（任务书三态 + 保留的挂失终态）、模板方法骨架，
-以及借阅记录与成功事件的发布。动手前先和 D 对了请求、事件、通知三处接口，确定了"事件只带快照、
-监听器自己分流"的约定，后面他写通知与审计时不用再回来改我的类。
+我在图书业务线负责借阅、归还、挂失与维修的流程编排、两套借期策略、图书状态机，以及借阅记录和成功事件的发布。
 
-实现上有两点体会。一是把"失败不改状态、不写记录、不发事件"交给模板方法的固定顺序去保证，
-比在每个方法里各写一遍判断可靠得多，测试也只需断言"记录数、事件数、状态"三件事。
-二是状态对象只负责"允许就返回下一状态、不允许就抛异常"，`Book` 里一行 `if` 都没有，
-后来加挂失这个终态时只新增一个 `LostState`，原有代码没动。
+动手前先和 D 定了“事件只带快照、监听器自己分流”的约定，之后她写通知审计没再回来改我的类，我调整事件时也没惊动她的监听器。
 
-遇到的坑也记一下：骨架 `pom.xml` 里 JUnit 依赖的 groupId 写成了 `org.junit`，导致任何人跑测试都在
-编译前失败，改回 `org.junit.jupiter` 后才恢复；另外 `LoanRecord` 一开始设计成可变对象，归还时改字段，
-后来改成不可变、用 `returned(date)` 生成新版本，历史记录才留得住。
+“失败不留痕”靠模板方法把“校验 → 改状态 → 写记录 → 发事件”固定成一个顺序来保证，后来加维修状态只新增一个状态类，已有代码没动。
 
-还没做完的是配合部分：T16 的通知/审计要等 D 落地监听器，T18 要等 A/B 的容器能注入 `LibraryService`。
-这两处我都把契约和示例写进了文档，联调时按文档对一遍即可。
-
-（本段为初稿，请本人按实际情况改写后再签字。）
+这次获得两次教训。漏了任务书要求的 `MAINTENANCE` 才发现，测试是照自己实现写的，天然会绿；后来逐条对 B01—B07、L01—L08，编号也大面积错位。另一处是事件里的“快照”其实只是对象引用，同步读取碰巧没暴露。最终收获：验收要对着需求核，测试通过不等于设计正确。
 
