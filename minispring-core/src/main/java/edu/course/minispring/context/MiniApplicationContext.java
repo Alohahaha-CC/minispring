@@ -204,6 +204,8 @@ public final class MiniApplicationContext implements ApplicationContext {
             Constructor<?> constructor = onlyPublicConstructor(definition);
             Object[] arguments = resolveArguments(constructor);
 
+
+            
             Object target = constructor.newInstance(arguments);
             invokeLifecycleMethods(target, Init.class, "init");
 
