@@ -4,16 +4,16 @@
 
 2026-12-11 完成代理、责任链、统计和业务集成。2026-12-13 在 `feature-pqx` 合入 A 的 `b1e903f` 及本地 main 的维修状态后，补齐完整调用轨迹、运行时异常原实例传播与默认工厂集成验证。当前包含 A、B、C 的整合成果。
 
-| 文件 | 责任 |
-|---|---|
-| `aop/ProxyFactory` | 显式创建代理或自动包装监控对象，收集实现及继承的接口 |
-| `aop/MethodInterceptor` | 统一拦截器接口 |
-| `aop/MethodInvocation` | 每次调用独立维护责任链位置，反射调用目标，解包原异常 |
-| `aop/LoggingInterceptor` | 开始、成功/失败及 finally 结束日志 |
-| `aop/TimingInterceptor` | 使用 nanoTime 测量目标调用间隔，在 finally 输出耗时 |
-| `metrics/MetricsBeanFactory` | 装饰 BeanFactory，统计成功/失败并提供不可变快照 |
+| 文件                                | 责任                                                      |
+| ----------------------------------- | --------------------------------------------------------- |
+| `aop/ProxyFactory`                | 显式创建代理或自动包装监控对象，收集实现及继承的接口      |
+| `aop/MethodInterceptor`           | 统一拦截器接口                                            |
+| `aop/MethodInvocation`            | 每次调用独立维护责任链位置，反射调用目标，解包原异常      |
+| `aop/LoggingInterceptor`          | 开始、成功/失败及 finally 结束日志                        |
+| `aop/TimingInterceptor`           | 使用 nanoTime 测量目标调用间隔，在 finally 输出耗时       |
+| `metrics/MetricsBeanFactory`      | 装饰 BeanFactory，统计成功/失败并提供不可变快照           |
 | `context/DefaultBeanFactory`（A） | 包级原始获取入口，委托 Context.lookup，不增加外部请求统计 |
-| `context/MiniApplicationContext` | 初始化、包装、缓存、接口注入、原对象销毁与外部统计边界 |
+| `context/MiniApplicationContext`  | 初始化、包装、缓存、接口注入、原对象销毁与外部统计边界    |
 
 ## 调用时序
 
@@ -93,33 +93,37 @@ mvn -o "-Dmaven.repo.local=$env:USERPROFILE/.m2/repository" clean verify
 
 结果：**93 项，0 失败、0 错误、0 跳过，BUILD SUCCESS**。JDK 21 编译和运行均实际完成。历史上 JDK 25 下的 79 项记录不代表本次结果。本次使用执行权限允许访问 JDK 与已有用户 Maven 仓库；普通环境如有可用的默认仓库，可直接执行 `mvn clean verify`。离线命令需要依赖已缓存。
 
-| 测试类 | 条数 | 覆盖 |
-|---|---|---|
-| AopProxyTest | 7 | 增加 T09 完整轨迹及目标一次、T10 运行时异常原实例及两层退出顺序 |
-| ContextAopMetricsTest | 11 | 自动代理、多接口单例、接口注入、作用域、异常与生命周期；新增默认工厂下两成功一失败及业务调用不计数 |
-| MetricsBeanFactoryTest | 1 | 名称/类型两种获取、原异常、成功/失败计数、快照不可变 |
-| VenueContainerWiringTest | 4（既有测试增强） | T14/V02：业务结果、Qualifier、单例、注入、代理身份和五条日志顺序断言 |
-| LibrarySmsContainerWiringTest | 3（既有测试增强） | T18：短信渠道仍保留代理增强，借阅失败不发通知但仍记录耗时及失败 |
+| 测试类                        | 条数              | 覆盖                                                                                               |
+| ----------------------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
+| AopProxyTest                  | 7                 | 增加 T09 完整轨迹及目标一次、T10 运行时异常原实例及两层退出顺序                                    |
+| ContextAopMetricsTest         | 11                | 自动代理、多接口单例、接口注入、作用域、异常与生命周期；新增默认工厂下两成功一失败及业务调用不计数 |
+| MetricsBeanFactoryTest        | 1                 | 名称/类型两种获取、原异常、成功/失败计数、快照不可变                                               |
+| VenueContainerWiringTest      | 4（既有测试增强） | T14/V02：业务结果、Qualifier、单例、注入、代理身份和五条日志顺序断言                               |
+| LibrarySmsContainerWiringTest | 3（既有测试增强） | T18：短信渠道仍保留代理增强，借阅失败不发通知但仍记录耗时及失败                                    |
 
 本轮 B 专项共 19 项（7 + 11 + 1），比前轮新增 3 项。B 完成时全量 93 项另含 A 的 10 项（其中默认工厂 1 项）、C 的业务 40 项、C 的容器接线 4 项及 D 的 20 项；D 随后补 2 条维修场景容器级集成验证，全员合并的最新一次 clean verify 为 95 项，见 README 与 `设计与验收.md`。业务演示的本轮运行记录见 README。
 
 ### T09—T13 精确映射
 
-| 任务书编号 | 测试方法 | 断言 |
-|---|---|---|
-| T09 | AopProxyTest.t09_recordsCompleteChainWithTargetExecutingOnce | LOG start → TIME start → target → TIME elapsedNs → success → LOG end，目标一次 |
-| T10 | AopProxyTest.t10_runtimeFailureKeepsIdentityAndBothExitStepsInOrder | 原运行时异常同一实例，计时退出早于日志退出，目标一次 |
-| T11 | ContextAopMetricsTest.t11_concreteLookupAndInjectionReportInterfaceRequirement；t13_constructorInjectionUsesProxyAndDoesNotIncreaseExternalCount | 具体类获取/注入明确失败，接口依赖获得代理且实际增强 |
-| T12 | ContextAopMetricsTest.t12_defaultFactoryIntegrationCountsTwoSuccessesAndOneFailureOnly；MetricsBeanFactoryTest | 两成功一失败得到 (3,2,1)，失败不被吞掉，快照不可变 |
-| T13 | ContextAopMetricsTest.t13_constructorInjectionUsesProxyAndDoesNotIncreaseExternalCount；t12_defaultFactoryIntegrationCountsTwoSuccessesAndOneFailureOnly；prototypesHaveSeparateProxiesAndAreNotAutomaticallyDestroyed | 递归依赖不计数，单例代理一致，prototype 对象独立 |
+| 任务书编号 | 测试方法                                                                                                                                                                                                               | 断言                                                                                |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| T09        | AopProxyTest.t09_recordsCompleteChainWithTargetExecutingOnce                                                                                                                                                           | LOG start → TIME start → target → TIME elapsedNs → success → LOG end，目标一次 |
+| T10        | AopProxyTest.t10_runtimeFailureKeepsIdentityAndBothExitStepsInOrder                                                                                                                                                    | 原运行时异常同一实例，计时退出早于日志退出，目标一次                                |
+| T11        | ContextAopMetricsTest.t11_concreteLookupAndInjectionReportInterfaceRequirement；t13_constructorInjectionUsesProxyAndDoesNotIncreaseExternalCount                                                                       | 具体类获取/注入明确失败，接口依赖获得代理且实际增强                                 |
+| T12        | ContextAopMetricsTest.t12_defaultFactoryIntegrationCountsTwoSuccessesAndOneFailureOnly；MetricsBeanFactoryTest                                                                                                         | 两成功一失败得到 (3,2,1)，失败不被吞掉，快照不可变                                  |
+| T13        | ContextAopMetricsTest.t13_constructorInjectionUsesProxyAndDoesNotIncreaseExternalCount；t12_defaultFactoryIntegrationCountsTwoSuccessesAndOneFailureOnly；prototypesHaveSeparateProxiesAndAreNotAutomaticallyDestroyed | 递归依赖不计数，单例代理一致，prototype 对象独立                                    |
 
 ### 本轮设计决策与 AI 核对
 
 保留 A 的默认工厂接入，仅补充可观察的计时开始日志和集成证据，避免在 Context 再包装一层统计导致重复计数。对应业务测试的期望从每次四条日志改为五条，业务规则和通知次数不变。AI 协助修改代码和测试、整理本说明；执行了实际 JDK 21 clean verify，以断言和 Surefire 报告核对结果。
 
-### B 个人总结草稿（待本人确认）
+### 个人总结
 
-本轮主要补齐代理正常及异常路径的直接证据，并在 A 的默认工厂调整后验证统计边界。新增 target 记录后，可以直接核对拦截器与真实方法的先后；assertSame 则验证传回的是原异常。集成测试证明一次外部获取即使递归创建依赖也只计一次，业务调用不增加 Bean 获取次数。最终个人贡献与理解说明由本人核对后交给整合成员。
+本次项目中，我主要负责 AOP 和 Bean 访问统计，包括 JDK 动态代理、@Monitored 注解识别、日志与计时拦截器、业务异常传播，以及统计装饰器，并与成员 A 配合完成这些功能与 Context 的衔接。
+
+在实现过程中，每次代理调用都会创建新的 MethodInvocation，按“日志外层、计时内层”的顺序执行，保证目标方法只执行一次。计时结束和日志退出逻辑放在 finally 中，使业务发生异常时也能执行收尾操作，同时将原始业务异常继续传给调用方。访问统计通过装饰器实现，只统计外部获取 Bean 的请求，不把内部递归解析依赖重复计入。
+
+通过这部分工作，我对代理模式、责任链模式和装饰器模式有了更具体的理解。以前学习设计模式时，更多是在记类之间的关系，这次需要把它们接入容器，才发现调用顺序、异常处理和统计范围这些细节同样重要。与成员 A 对接时，我也体会到，提前确定接口和职责能减少后续修改。对 AI 辅助生成的代码，也不能只看能否运行，还需要结合调用过程和测试，确认它是否真正符合任务要求。
 
 ## 当前限制
 

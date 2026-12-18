@@ -31,7 +31,7 @@ public final class VenueService implements VenueOperations {
     }
 
     @Override
-    @Monitored
+    @Monitored  //声明需要增强
     public String reserve(String activityId, String room, String leader) {
         String activity = requireText(activityId, "活动编号");
         String place = requireText(room, "场地名称");
