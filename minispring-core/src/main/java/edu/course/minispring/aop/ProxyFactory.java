@@ -27,8 +27,11 @@ public final class ProxyFactory {
     public static Object wrapIfNeeded(Object target, Consumer<String> output) {
         Objects.requireNonNull(target);
         Objects.requireNonNull(output);
+
+        //先判断有没有要增强的方法
+        //target:原始业务对象
         List<Method> monitored = Arrays.stream(target.getClass().getMethods())
-                .filter(method -> method.isAnnotationPresent(Monitored.class)).toList();
+                .filter(method -> method.isAnnotationPresent(Monitored.class)).toList();//筛选方法，只留下带有@Monitored的方法
         if (monitored.isEmpty()) {
             return target;
         }
@@ -63,11 +66,16 @@ public final class ProxyFactory {
     }
 
     private static Object createProxy(Object target, Class<?>[] interfaces, Consumer<String> output) {
+
+        //建立拦截器列表：第0个：日志拦截器，第1个：计时拦截器
         List<MethodInterceptor> chain = List.of(
                 new LoggingInterceptor(output), new TimingInterceptor(output));
+
+                //创建JDK代理
         return Proxy.newProxyInstance(target.getClass().getClassLoader(),
                 interfaces, (instance, method, args) -> {
                     // Object 方法使用代理自身的身份，保证 equals/hashCode 的一致性。
+                    //当有人调用代理时，Java 会把这次调用的信息交给这段代码。instance：当前代理对象，method:调用的是哪个接口方法。args:调用时传进来的参数
                     if (method.getDeclaringClass() == Object.class) {
                         return switch (method.getName()) {
                             case "equals" -> instance == args[0];
